@@ -82,6 +82,10 @@ put on). An oil on your weapon doesn't count as a Firestone, and there's nothing
 while you hold a fishing pole. Both stay away in towns and inns, while you're dead and on flights.
 **/lockeye reminders** changes them.
 
+For leveling, two more you can turn on under Reminders in the options (they're off at first):
+"No oil on your weapon" while your weapon has no wizard oil or mana oil, and "Not Well Fed" while
+you don't have a food buff (not shown in fights, since you can't eat then).
+
 ## Built for Forever's addon rules
 
 In combat, Forever hides the details of enemy debuffs from addons. Lockeye times each DoT from

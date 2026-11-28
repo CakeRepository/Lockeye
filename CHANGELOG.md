@@ -1,5 +1,17 @@
 # Lockeye changelog
 
+## v0.6.0
+
+- **Reminders for leveling, off until you turn them on.** Under Reminders in the options, or
+  `/lockeye reminders oil on` and `/lockeye reminders food on`:
+  - "No oil on your weapon" while the weapon in your main hand has no wizard oil or mana oil, with
+    "None in your bags" when you're out. A Firestone doesn't count as an oil.
+  - "Not Well Fed" while you don't have a food buff. It stays away in fights, since you can't eat
+    in one.
+- `/lockeye reminders check` also says what Lockeye sees of your oils and Well Fed, and which
+  reminders are turned off.
+- `/lockeye test` and `/lockeye move` show only the reminders you have turned on.
+
 ## v0.5.1
 
 - **The Firestone reminder no longer shows while a Firestone is on your weapon.** Lockeye now finds

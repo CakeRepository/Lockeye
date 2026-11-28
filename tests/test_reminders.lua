@@ -1,4 +1,5 @@
--- Tests for the reminders: your armor spell is off, or your weapon has no Firestone.
+-- Tests for the reminders: your armor spell is off, your weapon has no Firestone or
+-- no oil, or you aren't Well Fed.
 local H, ROOT = ...
 
 local tests = {}
@@ -16,18 +17,18 @@ local function Setup(options)
 	return W, W.ns.modules.Reminders
 end
 
--- Which lines show: "armor", "weapon", both ("armor+weapon") or "none".
+-- Which lines show: "armor", "weapon" (the Firestone), "oil", "food", joined
+-- with "+" ("armor+weapon"), or "none".
 local function Lines(W, reminders)
 	local frame = reminders.frame
 	if not frame:IsShown() then
 		return "none"
 	end
 	local shown = {}
-	if frame.armor:IsShown() then
-		shown[#shown + 1] = "armor"
-	end
-	if frame.weapon:IsShown() then
-		shown[#shown + 1] = "weapon"
+	for _, name in ipairs({ "armor", "weapon", "oil", "food" }) do
+		if frame[name]:IsShown() then
+			shown[#shown + 1] = name
+		end
 	end
 	return #shown > 0 and table.concat(shown, "+") or "none"
 end
@@ -327,6 +328,209 @@ test("/lockeye test shows both lines", function()
 	H.Equal(Lines(W, reminders), "armor+weapon", "test mode")
 	W.Slash("test")
 	H.Equal(Lines(W, reminders), "none", "off again")
+end)
+
+---------------------------------------------------------------------------
+-- For leveling: oil and Well Fed
+---------------------------------------------------------------------------
+local WELL_FED, EATING, FOOD_ICON = 19705, 433, 136000
+
+-- A Lesser Wizard Oil, as Forever shows it: a temporary enchant (kind 2).
+local function Oil(W, seconds)
+	return { kind = TEMPORARY, id = 2626, expires = W.now + seconds, name = "Lesser Wizard Oil" }
+end
+
+-- Ready, with both leveling reminders on, an oil on the staff along with the
+-- Firestone, a spare oil in your bags, and Well Fed.
+local function ReadyToLevel(W)
+	Ready(W)
+	W.Slash("reminders oil on")
+	W.Slash("reminders food on")
+	W.bags[0][5] = { itemID = 20746, itemName = "Lesser Wizard Oil", iconFileID = 5151 }
+	W.playerBuffs[WELL_FED] = { duration = 900, expires = W.now + 900 }
+	W.weaponEnchants[0] = { Firestone(W, 3600), Oil(W, 1800) }
+	W.Fire("BAG_UPDATE_DELAYED")
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	W.Fire("UNIT_AURA", "player")
+	Settle(W)
+end
+
+test("the oil and Well Fed reminders are off at first", function()
+	local W, reminders = Setup()
+	Ready(W) -- no oil on the staff, not Well Fed
+	H.False(reminders.db.oil, "oil off")
+	H.False(reminders.db.food, "Well Fed off")
+	H.Equal(Lines(W, reminders), "none", "nothing about them")
+	W.Slash("test")
+	H.Equal(Lines(W, reminders), "armor+weapon", "test mode leaves them out")
+end)
+
+test("with the oil reminder on, a weapon without oil shows a line, with a note when none are in your bags", function()
+	local W, reminders = Setup()
+	ReadyToLevel(W)
+	H.Equal(Lines(W, reminders), "none", "oil and Firestone on")
+	W.weaponEnchants[0] = { Firestone(W, 3600), { kind = PERMANENT, name = "Crusader" } }
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W, reminders), "oil", "a Firestone or an enchant isn't an oil")
+	local row = reminders.frame.oil
+	H.Equal(row.text.text, "No oil on your weapon", "text")
+	H.Equal(row.note.text, "", "one in your bags: no note")
+	H.Equal(row.icon.texture, 5151, "the oil's icon")
+	W.bags[0][5] = { itemID = 4402, itemName = "Small Flame Sac" }
+	W.bags[1] = { [2] = { itemID = 6371, itemName = "Fire Oil" } }
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(row.note.text, "None in your bags", "Fire Oil is for cooking")
+	H.Equal(row.icon.texture, 5151, "the last oil's icon")
+	W.bags[1][3] = { itemID = 20745, itemName = "Minor Mana Oil" }
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(row.note.text, "", "a mana oil counts")
+	W.weaponEnchants[0] = { Oil(W, 1800) }
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W, reminders), "weapon", "the oil on, the Firestone off")
+end)
+
+test("an oil running out shows the line without an event", function()
+	local W, reminders = Setup()
+	ReadyToLevel(W)
+	W.weaponEnchants[0] = { Firestone(W, 3600), Oil(W, 5) }
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W, reminders), "none", "on")
+	W.Advance(6)
+	H.Equal(Lines(W, reminders), "oil", "ran out")
+end)
+
+test("without the game's list, the oil's tooltip line counts; with neither, what it read last", function()
+	local W, reminders = Setup()
+	ReadyToLevel(W)
+	W.enchantsHidden = true
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "\"Lesser Wizard Oil (30 min)\" on the tooltip")
+	W.weaponEnchants[0] = { Firestone(W, 3600) }
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W, reminders), "oil", "only the Firestone's line")
+	W.tooltipHidden = true
+	W.weaponEnchants[0] = { Firestone(W, 3600), Oil(W, 1800) }
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W, reminders), "oil", "can't see the new oil yet: as read last")
+	W.enchantsHidden = false
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "the game's list shows it")
+	W.tooltipHidden = false
+	W.tooltipExtra = { "Use: Restores 10 mana (3 Charges)" }
+	W.weaponEnchants[0] = { Firestone(W, 3600) }
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W, reminders), "oil", "with the list, the tooltip isn't asked")
+end)
+
+test("nothing about oil with a fishing pole or no weapon in hand", function()
+	local W, reminders = Setup()
+	ReadyToLevel(W)
+	W.Wield(6256, FISHING_POLE)
+	H.Equal(Lines(W, reminders), "none", "fishing pole")
+	W.Wield(nil)
+	H.Equal(Lines(W, reminders), "none", "no weapon")
+	W.Wield(15000, STAFF)
+	H.Equal(Lines(W, reminders), "weapon+oil", "the staff again, bare")
+end)
+
+test("with the Well Fed reminder on, a line while you aren't Well Fed, but not in a fight", function()
+	local W, reminders = Setup()
+	ReadyToLevel(W)
+	H.Equal(Lines(W, reminders), "none", "Well Fed")
+	W.playerBuffs[WELL_FED] = nil
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "food", "not Well Fed")
+	H.Equal(reminders.frame.food.text.text, "Not Well Fed", "text")
+	H.Equal(reminders.frame.food.icon.texture, FOOD_ICON, "the food icon")
+	W.playerBuffs[EATING] = { duration = 30, expires = W.now + 30, icon = 133945 }
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "food", "eating isn't Well Fed yet")
+	W.playerBuffs[EATING] = nil
+	-- Another food's buff, by its icon.
+	W.spellNames[18192] = "Increased Agility"
+	W.playerBuffs[18192] = { duration = 600, expires = W.now + 30, icon = FOOD_ICON }
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "none", "a food buff by its icon")
+	W.EnterCombat()
+	W.Advance(31)
+	H.Equal(Lines(W, reminders), "none", "ran out in a fight: nothing until it's over")
+	W.LeaveCombat()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "food", "after the fight")
+	W.EnterCombat()
+	H.Equal(Lines(W, reminders), "none", "goes away when a fight starts")
+end)
+
+test("no Well Fed line when the game can't say what buffs you have", function()
+	local W, reminders = Setup()
+	ReadyToLevel(W)
+	W.playerBuffs[WELL_FED] = nil
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "food", "not Well Fed")
+	local byIndex = W.env.C_UnitAuras.GetAuraDataByIndex
+	W.env.C_UnitAuras.GetAuraDataByIndex = function(...)
+		local aura = byIndex(...)
+		return aura and H.Secret(aura)
+	end
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "none", "buffs hidden")
+	W.env.C_UnitAuras.GetAuraDataByIndex = nil
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "none", "no way to ask")
+end)
+
+test("in a fight, the check says what Lockeye read of Well Fed before it", function()
+	local W = Setup()
+	ReadyToLevel(W)
+	W.EnterCombat()
+	W.Slash("reminders check")
+	H.True(W.Printed("Well Fed reminder: you're Well Fed."), "as read before the fight")
+end)
+
+test("the leveling reminders are quiet in towns, turn off, and show in test mode once on", function()
+	local W, reminders = Setup()
+	ReadyToLevel(W)
+	W.playerBuffs[WELL_FED] = nil
+	W.weaponEnchants[0] = { Firestone(W, 3600) }
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "oil+food", "both")
+	W.resting = true
+	W.Fire("PLAYER_UPDATE_RESTING")
+	H.Equal(Lines(W, reminders), "none", "resting")
+	W.resting = false
+	W.Fire("PLAYER_UPDATE_RESTING")
+	W.Slash("reminders oil off")
+	H.Equal(Lines(W, reminders), "food", "no oil line")
+	W.Slash("reminders food off")
+	H.Equal(Lines(W, reminders), "none", "no Well Fed line")
+	W.Slash("reminders oil on")
+	W.Slash("reminders food on")
+	W.Slash("reminders off")
+	H.Equal(Lines(W, reminders), "none", "all off")
+	W.Slash("reminders on")
+	W.Slash("test")
+	H.Equal(Lines(W, reminders), "armor+weapon+oil+food", "test mode")
+	W.Slash("reminders armor off")
+	H.Equal(Lines(W, reminders), "weapon+oil+food", "test mode, armor turned off")
+end)
+
+test("/lockeye reminders check says what Lockeye sees of your oil and Well Fed", function()
+	local W = Setup()
+	Ready(W)
+	W.Slash("reminders check")
+	H.True(W.Printed("No wizard oil or mana oil in your bags."), "no oil")
+	H.True(W.Printed("Oil reminder: your weapon has no oil."), "the oil")
+	H.True(W.Printed("Well Fed reminder: you're not Well Fed."), "Well Fed")
+	H.True(W.Printed("Turned off in the options: oil, Well Fed."), "what's off")
+	ReadyToLevel(W)
+	W.Slash("reminders check")
+	H.True(W.Printed("Oil in your bags: Lesser Wizard Oil"), "oil in your bags")
+	H.True(W.Printed("Oil reminder: your weapon has an oil on it."), "an oil on")
+	H.True(W.Printed("Well Fed reminder: you're Well Fed."), "Well Fed on")
+	H.True(W.Printed("Your buffs: Demon Armor (1086), Well Fed (19705)"), "your buffs")
+	W.Slash("reminders off")
+	W.Slash("reminders check")
+	H.True(W.Printed("Reminders are turned off in the options."), "all off")
 end)
 
 test("stays off for other classes", function()

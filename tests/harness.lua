@@ -848,6 +848,7 @@ local SPELL_NAMES = {
 	[3716] = "Torment", [7812] = "Sacrifice", [17767] = "Consume Shadows", [17735] = "Suffering",
 	[7814] = "Lash of Pain", [6358] = "Seduction", [6360] = "Soothing Kiss", [7870] = "Lesser Invisibility",
 	[687] = "Demon Skin", [696] = "Demon Skin", [706] = "Demon Armor", [1086] = "Demon Armor", [28176] = "Fel Armor",
+	[19705] = "Well Fed", [433] = "Food",
 	[19505] = "Devour Magic", [19244] = "Spell Lock", [19478] = "Tainted Blood", [19480] = "Paranoia",
 }
 local HELPFUL = { [1454] = true, [6201] = true }
@@ -1288,7 +1289,7 @@ function H.NewWorld(options)
 		local auras = {}
 		for _, spellID in ipairs(ids) do
 			auras[#auras + 1] = { spellId = spellID, name = W.spellNames[spellID], duration = W.playerBuffs[spellID].duration,
-				expirationTime = W.playerBuffs[spellID].expires }
+				expirationTime = W.playerBuffs[spellID].expires, icon = W.playerBuffs[spellID].icon or 136197 }
 		end
 		return auras[index]
 	end
@@ -1300,7 +1301,7 @@ function H.NewWorld(options)
 		end
 		for spellID, buff in pairs(W.playerBuffs) do
 			if W.spellNames[spellID] == name and not (buff.expires > 0 and W.now >= buff.expires) then
-				return { spellId = spellID, name = name, duration = buff.duration, expirationTime = buff.expires }
+				return { spellId = spellID, name = name, duration = buff.duration, expirationTime = buff.expires, icon = buff.icon or 136197 }
 			end
 		end
 		return nil
@@ -1360,7 +1361,7 @@ function H.NewWorld(options)
 	env.C_AddOns = {
 		GetAddOnMetadata = function(addon, field)
 			if addon == "Lockeye" and field == "Version" then
-				return "0.5.1"
+				return "0.6.0"
 			end
 		end,
 	}

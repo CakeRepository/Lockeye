@@ -1,14 +1,16 @@
 -- Reminders: a line on screen while your armor spell is off, and one while
 -- the weapon in your main hand has no Firestone on it, so you can put them
--- back up before the next fight.
+-- back up before the next fight. For leveling, two more you turn on in the
+-- options (off at first): one while your weapon has no oil, and one while
+-- you aren't Well Fed.
 --
--- Both stay away in towns and inns (unless you turn that off), while you're
--- dead and on flights. The Firestone line also stays away:
---  * while you hold a fishing pole, or no weapon;
---  * until you know Create Firestone (or Lockeye has seen a Firestone in your
---    bags on this character), so a warlock who can't make one yet isn't told
---    to use one.
--- /lockeye reminders check prints what Lockeye sees of your weapons.
+-- All of them stay away in towns and inns (unless you turn that off), while
+-- you're dead and on flights. The Firestone and oil lines also stay away
+-- while you hold a fishing pole, or no weapon. The Firestone line waits until
+-- you know Create Firestone (or Lockeye has seen a Firestone in your bags on
+-- this character), so a warlock who can't make one yet isn't told to use one.
+-- The Well Fed line stays away in fights, since you can't eat in one.
+-- /lockeye reminders check prints what Lockeye sees of your weapons and buffs.
 --
 -- Armor: Demon Skin, Demon Armor or Fel Armor, whichever you know (any of them
 -- on counts). Out of combat your buffs are read by name, which covers every
@@ -25,6 +27,13 @@
 -- "Firestone 1 (2 |4hour:hours;)") also counts. When neither can be read,
 -- Lockeye goes by what it read last. (The pink icon in the buff bar is the
 -- game showing the weapon buff; there's no Firestone buff on you.)
+--
+-- Oil: a temporary enchant (kind 2) in that same list. When the game won't
+-- give the list, a timed line on the weapon's tooltip that isn't the
+-- Firestone's counts, and when it shows neither, what it read last.
+--
+-- Well Fed: read from your buffs out of combat, by its name or its icon (the
+-- same for every food's Well Fed).
 local _, ns = ...
 local L = ns.L
 
@@ -32,6 +41,8 @@ local Reminders = ns:NewModule("Reminders", {
 	enabled = true,
 	armor = true, -- remind me when my armor spell is off
 	firestone = true, -- remind me when my weapon has no Firestone
+	oil = false, -- for leveling: remind me when my weapon has no oil
+	food = false, -- for leveling: remind me when I'm not Well Fed
 	hideResting = true, -- not in towns and inns
 	position = { x = 0, y = 230 }, -- center relative to the screen center: above your character
 	scale = 1,
@@ -53,18 +64,28 @@ local OFF_HAND = Enum and Enum.WeaponSlot and Enum.WeaponSlot.OffHand or 1
 local WEAPON = Enum and Enum.ItemClass and Enum.ItemClass.Weapon or 2
 local FISHING_POLE = Enum and Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Fishingpole or 20
 local IMBUE = Enum and Enum.ItemEnchantType and Enum.ItemEnchantType.Imbue or 3
+local TEMPORARY = Enum and Enum.ItemEnchantType and Enum.ItemEnchantType.Temporary or 2
+-- Every caster oil has one of these in its name (Minor Wizard Oil, Brilliant Mana Oil...).
+local OILS = { "Wizard Oil", "Mana Oil" }
 local LAST_BAG = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
 local CHECK_SECONDS = 1 -- buffs run out without always saying so
 local FIRESTONE_ICON = "Interface\\Icons\\INV_Ammo_FireTar"
+local OIL_ICON = "Interface\\Icons\\INV_Potion_105"
+local WELL_FED_ICON = 136000 -- Interface\Icons\Spell_Misc_Food, every Well Fed's icon
 local ROW_HEIGHT = 28
 
 local charDB -- LockeyeCharDB.firestone: { seen = true once a Firestone was in your bags, icon = its icon }
+local oilDB -- LockeyeCharDB.oil: { icon = the icon of the last oil in your bags }
 local state = {
 	armorOff = false, -- what the last check found
 	weaponBare = false,
+	oilBare = false,
+	unfed = false,
 	armor = nil, -- your armor spell: true on, false off, nil not read yet
 	armorEnds = nil, -- when it runs out (GetTime), if known
+	fed = nil, -- Well Fed: true on, false off, nil not read yet
 	inBags = false, -- a Firestone is in your bags
+	oilInBags = false,
 	nextCheck = 0,
 	test = false,
 	preview = false,
@@ -134,24 +155,81 @@ function Reminders:ReadArmor(now, armors)
 end
 
 ---------------------------------------------------------------------------
--- Firestone
+-- Well Fed
 ---------------------------------------------------------------------------
--- A Firestone in your bags (any rank: they all have "Firestone" in their name).
-local function FindFirestone()
+-- Your Well Fed buff: its aura, false when you aren't Well Fed, nil when the
+-- game won't say. Any food's Well Fed counts, by its name or its icon.
+local function WellFed()
+	if not C_UnitAuras.GetAuraDataByIndex then
+		return nil
+	end
+	local wanted = L["Well Fed"]
+	for i = 1, 40 do
+		local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+		if not ok or ns.IsSecret(aura) then
+			return nil
+		end
+		if aura == nil then
+			return false -- the end of your buffs
+		end
+		if type(aura) == "table" and (Text(aura.name) == wanted or ns.Readable(aura.icon) == WELL_FED_ICON) then
+			return aura
+		end
+	end
+	return false
+end
+
+-- Reads Well Fed from your buffs, out of combat (you can't eat in a fight, so
+-- the line stays away there anyway).
+function Reminders:ReadFood()
+	if InCombatLockdown() then
+		return
+	end
+	local aura = WellFed()
+	if aura == nil then
+		state.fed = nil
+	else
+		state.fed = aura and true or false
+	end
+end
+
+---------------------------------------------------------------------------
+-- Firestone and oil
+---------------------------------------------------------------------------
+-- The first item in your bags with one of these in its name.
+local function FindInBags(names)
 	if not (C_Container and C_Container.GetContainerNumSlots) then
 		return nil
 	end
-	local wanted = L["Firestone"]:lower()
+	local wanted = {}
+	for i, name in ipairs(names) do
+		wanted[i] = L[name]:lower()
+	end
 	for bag = 0, LAST_BAG do
 		for slot = 1, ns.Readable(C_Container.GetContainerNumSlots(bag), 0) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			local name = type(info) == "table" and Text(info.itemName)
-			if name and name:lower():find(wanted, 1, true) then
-				return info
+			if name then
+				name = name:lower()
+				for _, part in ipairs(wanted) do
+					if name:find(part, 1, true) then
+						return info
+					end
+				end
 			end
 		end
 	end
 	return nil
+end
+
+-- A Firestone in your bags (any rank: they all have "Firestone" in their name).
+local function FindFirestone()
+	return FindInBags({ "Firestone" })
+end
+
+-- A wizard oil or a mana oil in your bags.
+local function FindOil()
+	return FindInBags(OILS)
 end
 
 -- Whether you know Create Firestone (any rank).
@@ -191,10 +269,10 @@ local function WeaponEnchants(slot)
 	return type(enchants) == "table" and enchants or nil
 end
 
--- Whether the game lists an imbue on your main-hand weapon (on Forever, the
--- Firestone: "Enchant 1803, kind 3" for Firestone 1): true, false, or nil
--- when it won't say.
-local function ImbueOnMainHand()
+-- Whether the game lists an enchant of this kind on your main-hand weapon:
+-- true, false, or nil when it won't say. On Forever the Firestone is an
+-- imbue ("Enchant 1803, kind 3" for Firestone 1), an oil a temporary enchant.
+local function KindOnMainHand(wantedKind)
 	local enchants = WeaponEnchants(MAIN_HAND)
 	if not enchants then
 		return nil
@@ -205,7 +283,7 @@ local function ImbueOnMainHand()
 			local has, kind = ns.Readable(enchant.hasEnchant), ns.Readable(enchant.enchantType)
 			if has == nil or kind == nil then
 				unknown = true
-			elseif has and kind == IMBUE then
+			elseif has and kind == wantedKind then
 				return true
 			end
 		end
@@ -253,7 +331,7 @@ end
 local function FirestoneOn()
 	-- The game lists the Firestone on your weapon as an imbue (an oil is a
 	-- temporary enchant, an enchanter's enchant a permanent one).
-	local imbue = ImbueOnMainHand()
+	local imbue = KindOnMainHand(IMBUE)
 	if imbue then
 		return true
 	end
@@ -271,6 +349,31 @@ local function FirestoneOn()
 	return nil
 end
 
+-- true when an oil is on your main-hand weapon, false when there's none, nil
+-- when the game won't say. The game's list says it best; only when it won't
+-- give the list, a timed line on the tooltip that isn't the Firestone's counts.
+local function OilOn()
+	local listed = KindOnMainHand(TEMPORARY)
+	if listed ~= nil then
+		return listed
+	end
+	local buffs = TooltipBuffs()
+	if not buffs then
+		return nil
+	end
+	local firestone = L["Firestone"]:lower()
+	for _, text in ipairs(buffs) do
+		if not text:lower():find(firestone, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function HandWhy(hand)
+	return hand == "empty" and "no weapon in your main hand" or "a fishing pole in your hand"
+end
+
 -- Whether to remind you about the Firestone, and why (for the log and the check).
 function Reminders:WeaponState()
 	if not (charDB and (charDB.seen or KnowsCreateFirestone())) then
@@ -278,7 +381,7 @@ function Reminders:WeaponState()
 	end
 	local hand = MainHand()
 	if hand ~= "weapon" then
-		return false, hand == "empty" and "no weapon in your main hand" or "a fishing pole in your hand"
+		return false, HandWhy(hand)
 	end
 	local on = FirestoneOn()
 	if on == nil then
@@ -294,6 +397,33 @@ function Reminders:WeaponState()
 	return true, "your weapon has no Firestone"
 end
 
+-- Whether to remind you about the oil, and why.
+function Reminders:OilState()
+	local hand = MainHand()
+	if hand ~= "weapon" then
+		return false, HandWhy(hand)
+	end
+	local on = OilOn()
+	if on == nil then
+		on = state.oilOn -- the game won't say right now: go by what it said last
+		if on == nil then
+			return false, "the game won't say what's on your weapon"
+		end
+	end
+	state.oilOn = on
+	if on then
+		return false, "your weapon has an oil on it"
+	end
+	return true, "your weapon has no oil"
+end
+
+local function FoodWhy()
+	if state.fed == nil then
+		return "Lockeye can't read your buffs"
+	end
+	return state.fed and "you're Well Fed" or "you're not Well Fed"
+end
+
 function Reminders:ReadBags()
 	local info = FindFirestone()
 	state.inBags = info ~= nil
@@ -303,6 +433,11 @@ function Reminders:ReadBags()
 			ns.Debug("Reminders: a Firestone in your bags, Firestone reminders on")
 		end
 		charDB.icon = ns.Readable(info.iconFileID) or charDB.icon
+	end
+	local oil = FindOil()
+	state.oilInBags = oil ~= nil
+	if oil and oilDB then
+		oilDB.icon = ns.Readable(oil.iconFileID) or oilDB.icon
 	end
 end
 
@@ -326,14 +461,26 @@ function Reminders:Check(now)
 	local armorOff = not quiet and db.armor and #armors > 0 and state.armor == false
 	local weaponBare, why = self:WeaponState()
 	weaponBare = weaponBare and not quiet and db.firestone
-	if armorOff ~= state.armorOff or weaponBare ~= state.weaponBare or why ~= state.weaponWhy then
-		ns.Debug("Reminders:", armorOff and "armor off;" or "armor fine;", "Firestone:", why,
-			weaponBare and "(reminding)" or "")
-		state.armorOff, state.weaponBare, state.weaponWhy, state.dirty = armorOff, weaponBare, why, true
+	local oilBare, oilWhy = false, "off"
+	if db.oil then
+		oilBare, oilWhy = self:OilState()
+		oilBare = oilBare and not quiet
+	end
+	local unfed = false
+	if db.food then
+		self:ReadFood()
+		unfed = not quiet and not InCombatLockdown() and state.fed == false
+	end
+	if armorOff ~= state.armorOff or weaponBare ~= state.weaponBare or why ~= state.weaponWhy
+		or oilBare ~= state.oilBare or oilWhy ~= state.oilWhy or unfed ~= state.unfed then
+		ns.Debug("Reminders:", armorOff and "armor off;" or "armor fine;", "Firestone:", why .. ";", "oil:", oilWhy .. ";",
+			unfed and "not Well Fed" or "food fine", (weaponBare or oilBare) and "(reminding)" or "")
+		state.armorOff, state.weaponBare, state.weaponWhy = armorOff, weaponBare, why
+		state.oilBare, state.oilWhy, state.unfed, state.dirty = oilBare, oilWhy, unfed, true
 	end
 end
 
--- /lockeye reminders check: what Lockeye sees of your Firestone and weapon.
+-- /lockeye reminders check: what Lockeye sees of your Firestone, oil, weapon and buffs.
 function Reminders:PrintCheck()
 	local lines = {}
 	local function Add(text)
@@ -342,6 +489,8 @@ function Reminders:PrintCheck()
 	local info = FindFirestone()
 	Add(info and L["Firestone in your bags: %s"]:format(Text(info.itemName) or "?") or L["No Firestone in your bags."])
 	Add(KnowsCreateFirestone() and L["You know Create Firestone."] or L["Lockeye doesn't see Create Firestone in your spellbook."])
+	local oil = FindOil()
+	Add(oil and L["Oil in your bags: %s"]:format(Text(oil.itemName) or "?") or L["No wizard oil or mana oil in your bags."])
 	for _, slot in ipairs({ { MAIN_HAND, MAIN_HAND_SLOT, L["Main hand"] }, { OFF_HAND, OFF_HAND_SLOT, L["Off hand"] } }) do
 		local itemID = ns.Readable(GetInventoryItemID("player", slot[2]))
 		if itemID then
@@ -400,10 +549,23 @@ function Reminders:PrintCheck()
 	end
 	local _, why = self:WeaponState()
 	Add(L["Firestone reminder: %s."]:format(why))
+	local _, oilWhy = self:OilState()
+	Add(L["Oil reminder: %s."]:format(oilWhy))
+	self:ReadFood()
+	Add(L["Well Fed reminder: %s."]:format(FoodWhy()))
 	local db = self.db
-	if not (db.enabled and db.firestone) then
-		Add(L["The Firestone reminder is turned off in the options."])
-	elseif Away() then
+	local off = {}
+	for _, reminder in ipairs({ { "armor", L["armor"] }, { "firestone", L["Firestone"] }, { "oil", L["oil"] }, { "food", L["Well Fed"] } }) do
+		if not db[reminder[1]] then
+			off[#off + 1] = reminder[2]
+		end
+	end
+	if not db.enabled then
+		Add(L["Reminders are turned off in the options."])
+	elseif #off > 0 then
+		Add(L["Turned off in the options: %s."]:format(table.concat(off, ", ")))
+	end
+	if Away() then
 		Add(L["Reminders are quiet while you're dead or on a flight."])
 	elseif db.hideResting and ns.Readable(IsResting(), false) then
 		Add(L["Reminders are quiet in towns and inns (/lockeye reminders resting off shows them there)."])
@@ -447,6 +609,8 @@ function Reminders:CreateFrame()
 	frame:Hide()
 	frame.armor = CreateRow(frame)
 	frame.weapon = CreateRow(frame)
+	frame.oil = CreateRow(frame)
+	frame.food = CreateRow(frame)
 	ns.Frames.MakeMovable(self, frame, L["Reminders"])
 	self.frame = frame
 
@@ -460,7 +624,7 @@ end
 function Reminders:ApplyLayout()
 	local frame, db = self.frame, self.db
 	frame:SetScale(db.scale)
-	for _, row in ipairs({ frame.armor, frame.weapon }) do
+	for _, row in ipairs({ frame.armor, frame.weapon, frame.oil, frame.food }) do
 		ns.Media.ApplyFont(row.text, "Default", 13, "OUTLINE")
 		row.text:SetTextColor(db.color[1], db.color[2], db.color[3])
 	end
@@ -469,33 +633,35 @@ function Reminders:ApplyLayout()
 	self:Refresh()
 end
 
--- Which lines to show: the real ones, or both as a sample.
+-- Which lines to show: armor, Firestone, oil, Well Fed. The real ones, or a
+-- sample of each one that's turned on.
 function Reminders:Lines()
+	local db = self.db
 	local sample = state.test or state.preview or ns:IsUnlocked()
-	return sample or state.armorOff, sample or state.weaponBare
+	return (sample and db.armor) or state.armorOff, (sample and db.firestone) or state.weaponBare,
+		(sample and db.oil) or state.oilBare, (sample and db.food) or state.unfed
 end
 
 function Reminders:Render()
 	local frame = self.frame
-	local showArmor, showWeapon = self:Lines()
+	local showArmor, showWeapon, showOil, showFood = self:Lines()
 	local rows = {}
-	if showArmor then
-		local row = frame.armor
-		local name = self.armorName or SpellName(706, "Demon Armor")
-		row.icon:SetTexture(C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(self.armorID or 706) or nil)
-		row.text:SetText(L["No %s on you"]:format(name))
-		row.note:SetText("")
-		rows[#rows + 1] = row
+	local function Show(row, shown, icon, text, note)
+		if shown then
+			row.icon:SetTexture(icon)
+			row.text:SetText(text)
+			row.note:SetText(note or "")
+			rows[#rows + 1] = row
+		end
+		row:SetShown(shown and true or false)
 	end
-	frame.armor:SetShown(showArmor and true or false)
-	if showWeapon then
-		local row = frame.weapon
-		row.icon:SetTexture(charDB and charDB.icon or FIRESTONE_ICON)
-		row.text:SetText(L["No Firestone on your weapon"])
-		row.note:SetText(state.weaponBare and not state.inBags and L["None in your bags: make one"] or "")
-		rows[#rows + 1] = row
-	end
-	frame.weapon:SetShown(showWeapon and true or false)
+	Show(frame.armor, showArmor, C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(self.armorID or 706) or nil,
+		L["No %s on you"]:format(self.armorName or SpellName(706, "Demon Armor")))
+	Show(frame.weapon, showWeapon, charDB and charDB.icon or FIRESTONE_ICON, L["No Firestone on your weapon"],
+		state.weaponBare and not state.inBags and L["None in your bags: make one"])
+	Show(frame.oil, showOil, oilDB and oilDB.icon or OIL_ICON, L["No oil on your weapon"],
+		state.oilBare and not state.oilInBags and L["None in your bags"])
+	Show(frame.food, showFood, WELL_FED_ICON, L["Not Well Fed"])
 	for i, row in ipairs(rows) do
 		row.text:ClearAllPoints()
 		if row.note:GetText() ~= "" then
@@ -559,11 +725,15 @@ function Reminders:GetOptionSections()
 		{ type = "toggle", label = L["When my armor spell is off"], key = "armor", slash = "armor" },
 		{ type = "toggle", label = L["When my weapon has no Firestone"], key = "firestone", slash = "firestone" },
 		{ type = "toggle", label = L["Not in towns and inns"], key = "hideResting", slash = "resting" },
-		{ type = "button", label = L["Say what Lockeye sees of my weapon"], slash = "check", func = function()
+		{ type = "button", label = L["Say what Lockeye sees of my weapon and buffs"], slash = "check", func = function()
 			self:PrintCheck()
 		end },
 		{ type = "color", label = L["Text color"], key = "color", slash = "color" },
 		{ type = "note", text = L["The Firestone reminder starts once you know Create Firestone. It stays quiet while you hold a fishing pole. An oil can be on your weapon along with a Firestone, so it doesn't count."] },
+		{ type = "header", label = L["For leveling"] },
+		{ type = "toggle", label = L["When my weapon has no oil"], key = "oil", slash = "oil" },
+		{ type = "toggle", label = L["When I'm not Well Fed"], key = "food", slash = "food" },
+		{ type = "note", text = L["Both are off at first. Any wizard oil or mana oil counts, and a Firestone doesn't. Well Fed is the buff from buff food; that line stays away in fights."] },
 		{ type = "header", label = L["Position & Size"] },
 	}
 	for _, spec in ipairs(ns.Frames.PositionOptions(self)) do
@@ -572,7 +742,7 @@ function Reminders:GetOptionSections()
 	return {
 		{
 			name = L["Reminders"],
-			keys = { "enabled", "armor", "firestone", "hideResting", "color", "position", "scale" },
+			keys = { "enabled", "armor", "firestone", "oil", "food", "hideResting", "color", "position", "scale" },
 			controls = controls,
 		},
 	}
@@ -588,7 +758,10 @@ function Reminders:OnInitialize()
 	if type(LockeyeCharDB.firestone) ~= "table" then
 		LockeyeCharDB.firestone = {}
 	end
-	charDB = LockeyeCharDB.firestone
+	if type(LockeyeCharDB.oil) ~= "table" then
+		LockeyeCharDB.oil = {}
+	end
+	charDB, oilDB = LockeyeCharDB.firestone, LockeyeCharDB.oil
 end
 
 function Reminders:ShouldEnable()
@@ -600,7 +773,7 @@ function Reminders:OnEnable()
 	local events = ns.CreateEventFrame(self)
 	for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "WEAPON_ENCHANT_CHANGED",
 		"PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
-		"PLAYER_REGEN_ENABLED", "SPELLS_CHANGED" }) do
+		"PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "SPELLS_CHANGED" }) do
 		events:RegisterEvent(event)
 	end
 	events:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
@@ -622,7 +795,8 @@ end
 Reminders.PLAYER_ENTERING_WORLD = Reminders.BAG_UPDATE_DELAYED
 
 for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "WEAPON_ENCHANT_CHANGED", "UNIT_INVENTORY_CHANGED",
-	"PLAYER_UPDATE_RESTING", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED", "UNIT_AURA" }) do
+	"PLAYER_UPDATE_RESTING", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "SPELLS_CHANGED",
+	"UNIT_AURA" }) do
 	Reminders[event] = function(self)
 		self:Refresh()
 	end

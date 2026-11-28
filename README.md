@@ -13,7 +13,8 @@ A warlock toolkit for **World of Warcraft: Forever**. A sibling of
   trainer, each grimoire is marked Known, Upgrade or New for its demon, and a list of your demons
   and their ranks sits beside the trainer's window.
 - **Reminders:** a line above your character while your armor spell is off, or your weapon has no
-  Firestone.
+  Firestone. For leveling, you can also turn on reminders for an oil on your weapon and being Well
+  Fed.
 
 Type `/lockeye` (or `/leye`) for the options. `/lockeye test` shows every frame with made-up timers.
 
@@ -122,11 +123,20 @@ Above your character, with the spell's or the stone's icon:
   On Forever a Firestone and an oil can be on a weapon together, so an oil doesn't count: Lockeye
   looks for the Firestone itself: the game lists it on your weapon as an imbue (an oil is a
   temporary enchant), and it has a line on the weapon's tooltip ("Firestone 1 (2 hours)").
-  `/lockeye reminders check` prints what Lockeye sees of your weapons, the buffs on them and your
-  Firestones.
+  `/lockeye reminders check` prints what Lockeye sees of your weapons, the buffs on them, your
+  Firestones and oils, and your own buffs.
 
-Both stay away in towns and inns (you can turn that off), while you're dead and on flights. Move
-them with `/lockeye move`; each can be turned off under Reminders in the options.
+For leveling, two more are under Reminders in the options. They're off until you turn them on:
+
+- **"No oil on your weapon"** while the weapon in your main hand has no oil on it. Any wizard oil
+  or mana oil counts (the game lists an oil as a temporary enchant), and a Firestone doesn't. With
+  "None in your bags" when you're out. It also stays quiet while you hold a fishing pole or no
+  weapon.
+- **"Not Well Fed"** while you don't have the Well Fed buff from buff food. Eating doesn't count
+  until Well Fed shows up. It stays away in fights, since you can't eat in one.
+
+They all stay away in towns and inns (you can turn that off), while you're dead and on flights.
+Move them with `/lockeye move`; each can be turned off under Reminders in the options.
 
 ## Commands
 
@@ -140,6 +150,7 @@ them with `/lockeye move`; each can be turned off under Reminders in the options
 | `/lockeye <setting> <value>` | Change a wand bar setting, like `/lockeye width 250` |
 | `/lockeye dots <setting> <value>` | Change a DoT tracker setting, like `/lockeye dots threshold 4` |
 | `/lockeye reminders armor off` | Turn off the armor reminder (also `firestone`, `resting`) |
+| `/lockeye reminders oil on` | Turn on the oil reminder for leveling (also `food` for Well Fed) |
 | `/lockeye demons` | Show or hide what your demons know |
 | `/lockeye demons marks off` | Turn off the grimoire marks (also `tooltips`, `panel`) |
 | `/lockeye settings` / `dots settings` / `demons settings` | List the settings |
