@@ -8,7 +8,7 @@ end
 
 local DEMON_SKIN, DEMON_ARMOR, DEMON_ARMOR_2, FEL_ARMOR = 687, 706, 1086, 28176
 local STAFF, FISHING_POLE = 10, 20
-local TEMPORARY, PERMANENT = 2, 1
+local TEMPORARY, PERMANENT, IMBUE = 2, 1, 3
 
 local function Setup(options)
 	local W = H.NewWorld(options)
@@ -36,10 +36,10 @@ local function Settle(W)
 	W.Advance(1.1)
 end
 
--- A Firestone, as on Forever: a line on the weapon's tooltip and a buff on
--- you, but not in the game's list of weapon enchants.
+-- A Firestone, as Forever shows it: an imbue in the game's list of weapon
+-- enchants (enchant 1803, kind 3) and a line on the weapon's tooltip.
 local function Firestone(W, seconds)
-	return { kind = TEMPORARY, expires = W.now + seconds, name = "Firestone 1", listed = false, buff = true }
+	return { kind = IMBUE, id = 1803, expires = W.now + seconds, name = "Firestone 1" }
 end
 
 -- A warlock who knows Demon Armor, has it on, holds a staff with a Firestone on
@@ -50,7 +50,6 @@ local function Ready(W)
 	W.bags[0] = { [3] = { itemID = 13700, itemName = "Greater Firestone", iconFileID = 4242 } }
 	W.Fire("BAG_UPDATE_DELAYED")
 	W.Wield(15000, STAFF)
-	-- As on Forever: the Firestone shows on the tooltip, not in the list of weapon enchants.
 	W.weaponEnchants[0] = { Firestone(W, 3600) }
 	W.Fire("WEAPON_ENCHANT_CHANGED")
 	Settle(W)
@@ -154,55 +153,55 @@ test("an oil or a permanent enchant isn't a Firestone; an oil can be on along wi
 	H.Equal(Lines(W, reminders), "weapon", "permanent only")
 end)
 
-test("when neither the tooltip nor your buffs can be read, it goes by what it read last", function()
+test("when the game shows neither the list nor the tooltip, it goes by what it read last", function()
 	local W, reminders = Setup()
 	Ready(W)
-	W.EnterCombat() -- your buffs can't be read
-	W.tooltipHidden = true
+	W.tooltipHidden, W.enchantsHidden = true, true
 	Settle(W)
 	H.Equal(Lines(W, reminders), "none", "the Firestone, as read before")
 	W.weaponEnchants[0] = { { kind = TEMPORARY, expires = W.now + 300, name = "Lesser Wizard Oil" } }
 	W.Fire("WEAPON_ENCHANT_CHANGED")
 	H.Equal(Lines(W, reminders), "none", "can't tell the oil from it yet")
-	W.tooltipHidden = false
+	W.tooltipHidden, W.enchantsHidden = false, false
 	Settle(W)
-	H.Equal(Lines(W, reminders), "weapon", "the tooltip shows only the oil")
-	W.tooltipHidden = true
+	H.Equal(Lines(W, reminders), "weapon", "only the oil")
+	W.tooltipHidden, W.enchantsHidden = true, true
 	Settle(W)
 	H.Equal(Lines(W, reminders), "weapon", "hidden again with the oil on: still no Firestone")
-	W.LeaveCombat()
-	Settle(W)
-	H.Equal(Lines(W, reminders), "weapon", "after the fight your buffs say so too")
-	W.tooltipHidden = false
+	W.tooltipHidden, W.enchantsHidden = false, false
 	W.weaponEnchants[0] = { Firestone(W, 7200) }
 	W.Fire("WEAPON_ENCHANT_CHANGED")
 	H.Equal(Lines(W, reminders), "none", "a new Firestone")
 end)
 
-test("the Firestone buff on you counts when the tooltip doesn't show the Firestone", function()
+test("the game's list alone, or the tooltip's line alone, says the Firestone is on", function()
 	local W, reminders = Setup()
 	Ready(W)
+	W.tooltipHidden = true
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "the list's imbue")
+	W.tooltipHidden = false
 	local firestone = Firestone(W, 7200)
-	firestone.tooltip = false
+	firestone.listed = false
 	W.weaponEnchants[0] = { firestone }
 	W.Fire("WEAPON_ENCHANT_CHANGED")
-	H.Equal(Lines(W, reminders), "none", "the buff")
-	firestone.buff = false
-	W.Fire("UNIT_AURA", "player")
-	H.Equal(Lines(W, reminders), "weapon", "neither")
+	H.Equal(Lines(W, reminders), "none", "the tooltip's line, \"Firestone 1 (2 |4hour:hours;)\"")
 	W.tooltipHidden = true
-	firestone.buff = true
-	W.Fire("UNIT_AURA", "player")
-	H.Equal(Lines(W, reminders), "none", "the buff, with the tooltip hidden")
-	firestone.buff = false
-	W.Fire("UNIT_AURA", "player")
-	H.Equal(Lines(W, reminders), "weapon", "no buff, tooltip hidden: your buffs still say so")
+	Settle(W)
+	H.Equal(Lines(W, reminders), "weapon", "neither shows it")
+	-- A new Firestone that only the game's list shows yet.
+	W.weaponEnchants[0] = { Firestone(W, 7200) }
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W, reminders), "none", "the list's imbue, tooltip still hidden")
 end)
 
-test("a Firestone missing from the game's list of weapon enchants still counts", function()
+test("the game's list as Forever gives it: an empty entry, then the Firestone's imbue", function()
 	local W, reminders = Setup()
-	Ready(W) -- as in game: the list has only an empty entry; the tooltip has "Firestone 1 (60 min)"
-	H.Equal(#W.env.C_Item.GetWeaponEnchantInfo(0), 1, "only the empty entry")
+	Ready(W)
+	local list = W.env.C_Item.GetWeaponEnchantInfo(0)
+	H.Equal(#list, 2, "two entries")
+	H.Equal(list[1].hasEnchant, false, "the empty one first")
+	H.Equal(list[2].enchantType, IMBUE, "then an imbue")
 	H.Equal(Lines(W, reminders), "none", "no alert")
 end)
 
@@ -271,14 +270,18 @@ test("/lockeye reminders check says what Lockeye sees of your weapons", function
 	H.True(W.Printed("Firestone in your bags: Greater Firestone"), "the Firestone")
 	H.True(W.Printed("Main hand: Staff of Jordan (item 15000, class 2, subclass 10)"), "the staff")
 	H.True(W.Printed("Enchant 0: kind 0 (1 permanent, 2 temporary, 3 imbue), 0:00 left, on: false"), "the game's list")
+	H.True(W.Printed("Enchant 1803: kind 3 (1 permanent, 2 temporary, 3 imbue), 59:58 left, on: true"), "its Firestone")
 	H.True(W.Printed("Its tooltip lists: Firestone 1 (60 min)"), "the tooltip's line")
 	H.True(W.Printed("Off hand: empty"), "nothing in the off hand")
-	H.True(W.Printed("Your buffs: Demon Armor (1086), Firestone 1 (1250000)"), "your buffs")
+	H.True(W.Printed("Your buffs: Demon Armor (1086)"), "your buffs")
 	H.True(W.Printed("Tooltip line 4: Firestone 1 (60 min)"), "every tooltip line")
 	H.True(W.Printed("Firestone reminder: your weapon has a Firestone on it."), "why it's quiet")
 	W.Wield(6256, FISHING_POLE)
 	W.Slash("reminders check")
 	H.True(W.Printed("Firestone reminder: a fishing pole in your hand."), "fishing")
+	W.resting = true
+	W.Slash("reminders check")
+	H.True(W.Printed("Reminders are quiet in towns and inns"), "says why it's quiet in town")
 end)
 
 test("quiet in towns and inns, while dead and on flights", function()

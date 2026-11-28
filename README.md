@@ -120,8 +120,8 @@ Above your character, with the spell's or the stone's icon:
   in your bags: make one" when you're out. It starts once you know Create Firestone, so a warlock
   who can't make one yet isn't told to. It stays quiet while you hold a fishing pole or no weapon.
   On Forever a Firestone and an oil can be on a weapon together, so an oil doesn't count: Lockeye
-  looks for the Firestone itself, as a buff on you or a line on your weapon's tooltip ("Firestone 1
-  (2 hours)"). In combat, when the game hides your buffs, it goes by what it saw before the fight.
+  looks for the Firestone itself: the game lists it on your weapon as an imbue (an oil is a
+  temporary enchant), and it has a line on the weapon's tooltip ("Firestone 1 (2 hours)").
   `/lockeye reminders check` prints what Lockeye sees of your weapons, the buffs on them and your
   Firestones.
 

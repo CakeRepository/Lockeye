@@ -1272,8 +1272,7 @@ function H.NewWorld(options)
 			expirationTime = field(buff.expires) }
 	end
 
-	-- Your own buffs one by one, in spell ID order, then the buffs a weapon buff
-	-- puts on you (buff = true: a Firestone on Forever). Not readable in combat.
+	-- Your own buffs one by one, in spell ID order. Not readable in combat.
 	env.C_UnitAuras.GetAuraDataByIndex = function(unit, index, filter)
 		check(unit == "player" and isNumber(index), "GetAuraDataByIndex: player and an index expected")
 		if W.inCombat then
@@ -1290,11 +1289,6 @@ function H.NewWorld(options)
 		for _, spellID in ipairs(ids) do
 			auras[#auras + 1] = { spellId = spellID, name = W.spellNames[spellID], duration = W.playerBuffs[spellID].duration,
 				expirationTime = W.playerBuffs[spellID].expires }
-		end
-		for _, enchant in ipairs(W.weaponEnchants[0] or {}) do
-			if enchant.buff and not (enchant.expires and W.now >= enchant.expires) then
-				auras[#auras + 1] = { spellId = enchant.spellID or 1250000, name = enchant.name, expirationTime = enchant.expires or 0 }
-			end
 		end
 		return auras[index]
 	end
@@ -1366,7 +1360,7 @@ function H.NewWorld(options)
 	env.C_AddOns = {
 		GetAddOnMetadata = function(addon, field)
 			if addon == "Lockeye" and field == "Version" then
-				return "0.5.0"
+				return "0.5.1"
 			end
 		end,
 	}
@@ -1555,13 +1549,20 @@ function H.NewWorld(options)
 			check(slot == env.Enum.WeaponSlot.MainHand or slot == env.Enum.WeaponSlot.OffHand or slot == env.Enum.WeaponSlot.Ranged,
 				"GetWeaponEnchantInfo: a weapon slot expected")
 			local list = {}
-			-- Like Forever: an empty entry comes first, and a Firestone isn't listed
-			-- (listed = false: it only shows on the weapon's tooltip and as your buff).
+			-- Like Forever: an empty entry comes first. listed = false leaves an
+			-- enchant out; W.enchantsHidden makes every value secret.
 			list[1] = { hasEnchant = false, enchantType = 0, enchantID = 0, timeLeft = 0, charges = 0, enchantIconID = 0 }
 			for _, enchant in ipairs(W.weaponEnchants[slot] or {}) do
 				if enchant.listed ~= false and (not enchant.expires or W.now < enchant.expires) then
 					list[#list + 1] = { hasEnchant = true, enchantType = enchant.kind, enchantID = enchant.id or 1,
 						timeLeft = enchant.expires and (enchant.expires - W.now) * 1000 or 0, charges = 0, enchantIconID = 1 }
+				end
+			end
+			if W.enchantsHidden then
+				for _, entry in ipairs(list) do
+					for key, value in pairs(entry) do
+						entry[key] = H.Secret(value)
+					end
 				end
 			end
 			return list
@@ -1584,8 +1585,7 @@ function H.NewWorld(options)
 	-- W.tooltipHidden: the game won't show its text.
 	local function TimeLeftText(seconds)
 		if seconds >= 3600 then
-			local hours = math.ceil(seconds / 3600)
-			return hours .. (hours == 1 and " hour" or " hours")
+			return math.ceil(seconds / 3600) .. " |4hour:hours;" -- as Forever gives it to addons
 		elseif seconds >= 60 then
 			return math.ceil(seconds / 60) .. " min"
 		end

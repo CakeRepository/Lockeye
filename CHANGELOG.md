@@ -1,5 +1,14 @@
 # Lockeye changelog
 
+## v0.5.1
+
+- **The Firestone reminder no longer shows while a Firestone is on your weapon.** Lockeye now finds
+  the Firestone where the game lists it, as an imbue on your weapon (an oil is a different kind of
+  weapon buff), and on the weapon's tooltip, which writes "hours" in a way v0.5.0 didn't read. It
+  works in combat too.
+- `/lockeye reminders check` says when the reminders are quiet and why (in a town or inn, dead or
+  flying, turned off, or in combat).
+
 ## v0.5.0
 
 - **Armor and Firestone reminders.** A line above your character while your armor spell is off

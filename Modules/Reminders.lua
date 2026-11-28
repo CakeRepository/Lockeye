@@ -18,11 +18,13 @@
 --
 -- Weapon: on Forever a Firestone ("Firestone 1 (2 hours)") and an oil
 -- ("Lesser Wizard Oil (5 min)") can be on a weapon together. The game's list
--- of weapon enchants (C_Item.GetWeaponEnchantInfo) has the oil but not the
--- Firestone, which also shows as a buff on you. So Lockeye looks for the
--- Firestone's line on the weapon's tooltip (C_TooltipInfo.GetInventoryItem)
--- and for a buff named Firestone on you (out of combat); when neither can be
--- read, it goes by what it read last.
+-- of weapon enchants (C_Item.GetWeaponEnchantInfo) has the Firestone as an
+-- imbue (kind 3; enchant 1803 for Firestone 1) and an oil as a temporary
+-- enchant (kind 2), so an imbue on the main hand is the Firestone. Its line
+-- on the weapon's tooltip (C_TooltipInfo.GetInventoryItem, where addons get
+-- "Firestone 1 (2 |4hour:hours;)") also counts. When neither can be read,
+-- Lockeye goes by what it read last. (The pink icon in the buff bar is the
+-- game showing the weapon buff; there's no Firestone buff on you.)
 local _, ns = ...
 local L = ns.L
 
@@ -50,6 +52,7 @@ local MAIN_HAND = Enum and Enum.WeaponSlot and Enum.WeaponSlot.MainHand or 0
 local OFF_HAND = Enum and Enum.WeaponSlot and Enum.WeaponSlot.OffHand or 1
 local WEAPON = Enum and Enum.ItemClass and Enum.ItemClass.Weapon or 2
 local FISHING_POLE = Enum and Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Fishingpole or 20
+local IMBUE = Enum and Enum.ItemEnchantType and Enum.ItemEnchantType.Imbue or 3
 local LAST_BAG = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
 local CHECK_SECONDS = 1 -- buffs run out without always saying so
 local FIRESTONE_ICON = "Interface\\Icons\\INV_Ammo_FireTar"
@@ -188,6 +191,31 @@ local function WeaponEnchants(slot)
 	return type(enchants) == "table" and enchants or nil
 end
 
+-- Whether the game lists an imbue on your main-hand weapon (on Forever, the
+-- Firestone: "Enchant 1803, kind 3" for Firestone 1): true, false, or nil
+-- when it won't say.
+local function ImbueOnMainHand()
+	local enchants = WeaponEnchants(MAIN_HAND)
+	if not enchants then
+		return nil
+	end
+	local unknown = false
+	for _, enchant in pairs(enchants) do
+		if type(enchant) == "table" then
+			local has, kind = ns.Readable(enchant.hasEnchant), ns.Readable(enchant.enchantType)
+			if has == nil or kind == nil then
+				unknown = true
+			elseif has and kind == IMBUE then
+				return true
+			end
+		end
+	end
+	if unknown then
+		return nil
+	end
+	return false
+end
+
 -- The weapon buffs on your main-hand weapon's tooltip, written the game's
 -- way: "Firestone 1 (2 hours)", "Lesser Wizard Oil (5 min)". Nil when the
 -- game won't show the tooltip's text.
@@ -208,7 +236,9 @@ local function TooltipBuffs()
 		local text = type(line) == "table" and Text(line.leftText)
 		if text then
 			readable = true
-			text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(.-)%s*$")
+			-- Drop color codes, and write "|4hour:hours;" (the game's singular and
+			-- plural) as its plural.
+			text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|4[^:;]*:([^;]*);", "%1"):match("^%s*(.-)%s*$")
 			if text:match("%(%d+%s*[^%d%s%)]+%)$") then -- ends with the time left, like "(5 min)"
 				buffs[#buffs + 1] = text
 			end
@@ -219,10 +249,15 @@ end
 
 -- true when a Firestone is on your main-hand weapon, false when it isn't,
 -- nil when the game won't say. An oil can be on along with it and doesn't
--- count either way. (On Forever the Firestone isn't in the game's list of
--- weapon enchants: it's a line on the tooltip and a buff on you, so either
--- one says it's on.)
+-- count either way.
 local function FirestoneOn()
+	-- The game lists the Firestone on your weapon as an imbue (an oil is a
+	-- temporary enchant, an enchanter's enchant a permanent one).
+	local imbue = ImbueOnMainHand()
+	if imbue then
+		return true
+	end
+	-- Its line on the weapon's tooltip, "Firestone 1 (2 hours)".
 	local wanted = L["Firestone"]:lower()
 	local buffs = TooltipBuffs()
 	for _, text in ipairs(buffs or {}) do
@@ -230,24 +265,7 @@ local function FirestoneOn()
 			return true
 		end
 	end
-	-- The Firestone also shows as a buff on you. Your buffs can be read out
-	-- of combat.
-	local onYou
-	if C_UnitAuras.GetAuraDataByIndex and not InCombatLockdown() then
-		onYou = false
-		for i = 1, 40 do
-			local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-			aura = ok and ns.Readable(aura) or nil
-			if type(aura) ~= "table" then
-				break
-			end
-			local name = Text(aura.name)
-			if name and name:lower():find(wanted, 1, true) then
-				return true
-			end
-		end
-	end
-	if buffs or onYou == false then
+	if imbue == false or buffs then
 		return false
 	end
 	return nil
@@ -382,6 +400,16 @@ function Reminders:PrintCheck()
 	end
 	local _, why = self:WeaponState()
 	Add(L["Firestone reminder: %s."]:format(why))
+	local db = self.db
+	if not (db.enabled and db.firestone) then
+		Add(L["The Firestone reminder is turned off in the options."])
+	elseif Away() then
+		Add(L["Reminders are quiet while you're dead or on a flight."])
+	elseif db.hideResting and ns.Readable(IsResting(), false) then
+		Add(L["Reminders are quiet in towns and inns (/lockeye reminders resting off shows them there)."])
+	elseif InCombatLockdown() then
+		Add(L["In combat your buffs can't be read, so Lockeye goes by what it saw before the fight."])
+	end
 	for _, line in ipairs(lines) do
 		ns.Print(line)
 		ns.Debug("Reminders check:", line)
