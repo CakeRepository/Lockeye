@@ -74,6 +74,14 @@ you summon one. At the demon trainer, every grimoire is marked **Known**, **Upgr
 for its demon, and a list of your demons and their ranks opens beside the trainer's window.
 Grimoire tooltips say what your demon has. **/lockeye demons** shows the list anywhere.
 
+## Armor and Firestone reminders
+
+A line above your character while your armor spell is off ("No Demon Armor on you"), and one while
+your weapon has no Firestone ("No Firestone on your weapon", with a note when you have none left to
+put on). An oil on your weapon doesn't count as a Firestone, and there's nothing about a Firestone
+while you hold a fishing pole. Both stay away in towns and inns, while you're dead and on flights.
+**/lockeye reminders** changes them.
+
 ## Built for Forever's addon rules
 
 In combat, Forever hides the details of enemy debuffs from addons. Lockeye times each DoT from

@@ -1,5 +1,15 @@
 # Lockeye changelog
 
+## v0.5.0
+
+- **Armor and Firestone reminders.** A line above your character while your armor spell is off
+  ("No Demon Armor on you"), and one while the weapon in your main hand has no Firestone ("No
+  Firestone on your weapon", with a note when there are none left in your bags). An oil on your
+  weapon doesn't count as a Firestone. Nothing about a Firestone while you hold a fishing pole, or
+  before you know Create Firestone. Both stay away in towns and inns, while dead and on flights.
+  Options under Reminders, or `/lockeye reminders`; `/lockeye reminders check` says what Lockeye
+  sees of your weapons.
+
 ## v0.4.0
 
 - **What your demons know, at the demon trainer.** Lockeye notes each demon's abilities and ranks

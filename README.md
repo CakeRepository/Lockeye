@@ -12,6 +12,8 @@ A warlock toolkit for **World of Warcraft: Forever**. A sibling of
 - **Demon abilities:** what each of your demons knows, noted whenever you summon it. At the demon
   trainer, each grimoire is marked Known, Upgrade or New for its demon, and a list of your demons
   and their ranks sits beside the trainer's window.
+- **Reminders:** a line above your character while your armor spell is off, or your weapon has no
+  Firestone.
 
 Type `/lockeye` (or `/leye`) for the options. `/lockeye test` shows every frame with made-up timers.
 
@@ -106,6 +108,26 @@ with the ones a demon lacks grayed out. Close it with its X and it stays closed 
 visit. `/lockeye demons` shows the list anywhere. Each of the three can be turned off under Demon
 abilities in the options.
 
+## Reminders
+
+Above your character, with the spell's or the stone's icon:
+
+- **"No Demon Armor on you"** while your armor spell is off. It names the best armor you know
+  (Demon Skin, Demon Armor or Fel Armor), and any of them counts. In combat the game hides your
+  buffs from addons, so Lockeye goes by what it read before the fight, when the armor was due to
+  run out, and your own armor casts.
+- **"No Firestone on your weapon"** while the weapon in your main hand has no Firestone, with "None
+  in your bags: make one" when you're out. It starts once you know Create Firestone, so a warlock
+  who can't make one yet isn't told to. It stays quiet while you hold a fishing pole or no weapon.
+  On Forever a Firestone and an oil can be on a weapon together, so an oil doesn't count: Lockeye
+  looks for the Firestone itself, as a buff on you or a line on your weapon's tooltip ("Firestone 1
+  (2 hours)"). In combat, when the game hides your buffs, it goes by what it saw before the fight.
+  `/lockeye reminders check` prints what Lockeye sees of your weapons, the buffs on them and your
+  Firestones.
+
+Both stay away in towns and inns (you can turn that off), while you're dead and on flights. Move
+them with `/lockeye move`; each can be turned off under Reminders in the options.
+
 ## Commands
 
 | Command | What it does |
@@ -117,6 +139,7 @@ abilities in the options.
 | `/lockeye nightfall on` / `off` | Turn the Nightfall alert on or off |
 | `/lockeye <setting> <value>` | Change a wand bar setting, like `/lockeye width 250` |
 | `/lockeye dots <setting> <value>` | Change a DoT tracker setting, like `/lockeye dots threshold 4` |
+| `/lockeye reminders armor off` | Turn off the armor reminder (also `firestone`, `resting`) |
 | `/lockeye demons` | Show or hide what your demons know |
 | `/lockeye demons marks off` | Turn off the grimoire marks (also `tooltips`, `panel`) |
 | `/lockeye settings` / `dots settings` / `demons settings` | List the settings |

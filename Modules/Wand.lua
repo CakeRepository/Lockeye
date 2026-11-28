@@ -854,7 +854,7 @@ function Wand:OnInitialize()
 		end
 		local on = not state.test
 		self:SetTestMode(on)
-		for _, name in ipairs({ "Dots", "Nightfall" }) do
+		for _, name in ipairs({ "Dots", "Nightfall", "Reminders" }) do
 			local module = ns.modules[name]
 			if module and module.enabled then
 				module:SetTestMode(on)

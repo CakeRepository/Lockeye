@@ -847,6 +847,7 @@ local SPELL_NAMES = {
 	[3110] = "Firebolt", [6307] = "Blood Pact", [2947] = "Fire Shield", [4511] = "Phase Shift",
 	[3716] = "Torment", [7812] = "Sacrifice", [17767] = "Consume Shadows", [17735] = "Suffering",
 	[7814] = "Lash of Pain", [6358] = "Seduction", [6360] = "Soothing Kiss", [7870] = "Lesser Invisibility",
+	[687] = "Demon Skin", [696] = "Demon Skin", [706] = "Demon Armor", [1086] = "Demon Armor", [28176] = "Fel Armor",
 	[19505] = "Devour Magic", [19244] = "Spell Lock", [19478] = "Tainted Blood", [19480] = "Paranoia",
 }
 local HELPFUL = { [1454] = true, [6201] = true }
@@ -1271,6 +1272,46 @@ function H.NewWorld(options)
 			expirationTime = field(buff.expires) }
 	end
 
+	-- Your own buffs one by one, in spell ID order, then the buffs a weapon buff
+	-- puts on you (buff = true: a Firestone on Forever). Not readable in combat.
+	env.C_UnitAuras.GetAuraDataByIndex = function(unit, index, filter)
+		check(unit == "player" and isNumber(index), "GetAuraDataByIndex: player and an index expected")
+		if W.inCombat then
+			return nil
+		end
+		local ids = {}
+		for spellID, buff in pairs(W.playerBuffs) do
+			if not (buff.expires > 0 and W.now >= buff.expires) then
+				ids[#ids + 1] = spellID
+			end
+		end
+		table.sort(ids)
+		local auras = {}
+		for _, spellID in ipairs(ids) do
+			auras[#auras + 1] = { spellId = spellID, name = W.spellNames[spellID], duration = W.playerBuffs[spellID].duration,
+				expirationTime = W.playerBuffs[spellID].expires }
+		end
+		for _, enchant in ipairs(W.weaponEnchants[0] or {}) do
+			if enchant.buff and not (enchant.expires and W.now >= enchant.expires) then
+				auras[#auras + 1] = { spellId = enchant.spellID or 1250000, name = enchant.name, expirationTime = enchant.expires or 0 }
+			end
+		end
+		return auras[index]
+	end
+	-- Your own buff by name (any rank). Like the client, addons can't ask in combat.
+	env.C_UnitAuras.GetAuraDataBySpellName = function(unit, name, filter)
+		check(unit == "player" and type(name) == "string", "GetAuraDataBySpellName: player and a name expected")
+		if W.inCombat then
+			return nil
+		end
+		for spellID, buff in pairs(W.playerBuffs) do
+			if W.spellNames[spellID] == name and not (buff.expires > 0 and W.now >= buff.expires) then
+				return { spellId = spellID, name = name, duration = buff.duration, expirationTime = buff.expires }
+			end
+		end
+		return nil
+	end
+
 	-- Spells
 	env.C_Spell = {
 		GetSpellName = function(spell)
@@ -1325,7 +1366,7 @@ function H.NewWorld(options)
 	env.C_AddOns = {
 		GetAddOnMetadata = function(addon, field)
 			if addon == "Lockeye" and field == "Version" then
-				return "0.4.0"
+				return "0.5.0"
 			end
 		end,
 	}
@@ -1333,6 +1374,10 @@ function H.NewWorld(options)
 		PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 },
 		UnitAuraSortRule = { Unsorted = 0, Default = 1, BigDefensive = 2, Expiration = 3, ExpirationOnly = 4, Name = 5, NameOnly = 6 },
 		SpellBookSpellBank = { Player = 0, Pet = 1 },
+		WeaponSlot = { MainHand = 0, OffHand = 1, Ranged = 2 },
+		ItemEnchantType = { None = 0, Permanent = 1, Temporary = 2, Imbue = 3 },
+		ItemClass = { Weapon = 2 },
+		ItemWeaponSubclass = { Staff = 10, Dagger = 15, Fishingpole = 20 },
 		TooltipDataType = { Item = 0 },
 	}
 	env.SlashCmdList = {}
@@ -1496,7 +1541,112 @@ function H.NewWorld(options)
 		GetItemInfo = function(itemID)
 			return W.itemNames[itemID]
 		end,
+		-- itemID, type, subtype, equip slot, icon, class ID, subclass ID
+		GetItemInfoInstant = function(itemID)
+			check(isNumber(itemID), "GetItemInfoInstant: item ID expected")
+			local item = W.items[itemID]
+			if not item then
+				return nil
+			end
+			return itemID, "Weapon", item.subtype or "", "INVTYPE_WEAPON", item.icon or 1, item.classID, item.subclassID
+		end,
+		-- The buffs on a weapon slot: { { hasEnchant =, enchantType =, timeLeft =, ... }, ... }
+		GetWeaponEnchantInfo = function(slot)
+			check(slot == env.Enum.WeaponSlot.MainHand or slot == env.Enum.WeaponSlot.OffHand or slot == env.Enum.WeaponSlot.Ranged,
+				"GetWeaponEnchantInfo: a weapon slot expected")
+			local list = {}
+			-- Like Forever: an empty entry comes first, and a Firestone isn't listed
+			-- (listed = false: it only shows on the weapon's tooltip and as your buff).
+			list[1] = { hasEnchant = false, enchantType = 0, enchantID = 0, timeLeft = 0, charges = 0, enchantIconID = 0 }
+			for _, enchant in ipairs(W.weaponEnchants[slot] or {}) do
+				if enchant.listed ~= false and (not enchant.expires or W.now < enchant.expires) then
+					list[#list + 1] = { hasEnchant = true, enchantType = enchant.kind, enchantID = enchant.id or 1,
+						timeLeft = enchant.expires and (enchant.expires - W.now) * 1000 or 0, charges = 0, enchantIconID = 1 }
+				end
+			end
+			return list
+		end,
 	}
+
+	-- What you hold and carry. W.Wield(itemID, subclassID) puts a weapon in your
+	-- main hand (nil: none); W.bags[bag][slot] = { itemID =, itemName =, iconFileID = }.
+	W.items, W.mainHand, W.weaponEnchants, W.bags = {}, nil, {}, {}
+	function W.Wield(itemID, subclassID)
+		W.mainHand = itemID
+		if itemID then
+			W.items[itemID] = { classID = 2, subclassID = subclassID or 10 }
+		end
+		W.weaponEnchants[0] = {}
+		W.Fire("PLAYER_EQUIPMENT_CHANGED", 16, itemID == nil)
+	end
+	-- Your main-hand weapon's tooltip: its name and stats, then a line per weapon
+	-- buff that has a name, written like the client's "Firestone 1 (2 hours)".
+	-- W.tooltipHidden: the game won't show its text.
+	local function TimeLeftText(seconds)
+		if seconds >= 3600 then
+			local hours = math.ceil(seconds / 3600)
+			return hours .. (hours == 1 and " hour" or " hours")
+		elseif seconds >= 60 then
+			return math.ceil(seconds / 60) .. " min"
+		end
+		return math.ceil(seconds) .. " sec"
+	end
+	W.tooltipHidden = false
+	env.C_TooltipInfo = {
+		GetInventoryItem = function(unit, slot)
+			check(unit == "player" and isNumber(slot), "C_TooltipInfo.GetInventoryItem: player and a slot expected")
+			if slot ~= 16 or not W.mainHand then
+				return nil
+			end
+			if W.tooltipHidden then
+				return { lines = { { leftText = H.Secret("Healer's Staff") } } }
+			end
+			local lines = { { leftText = W.itemNames[W.mainHand] or "Healer's Staff" }, { leftText = "Two-Hand" },
+				{ leftText = "(20.8 damage per second)" } }
+			for _, enchant in ipairs(W.weaponEnchants[0] or {}) do
+				if enchant.name and enchant.tooltip ~= false and (not enchant.expires or W.now < enchant.expires) then
+					local left = enchant.expires and " (" .. TimeLeftText(enchant.expires - W.now) .. ")" or ""
+					lines[#lines + 1] = { leftText = enchant.name .. left }
+				end
+			end
+			for _, text in ipairs(W.tooltipExtra or {}) do
+				lines[#lines + 1] = { leftText = text }
+			end
+			lines[#lines + 1] = { leftText = "Durability 100 / 100" }
+			return { lines = lines }
+		end,
+	}
+	env.NUM_BAG_SLOTS, env.NUM_TOTAL_EQUIPPED_BAG_SLOTS = 4, 5 -- the backpack is bag 0, the reagent bag 5
+	env.GetInventoryItemID = function(unit, slot)
+		check(unit == "player" and isNumber(slot), "GetInventoryItemID: player and a slot expected")
+		return slot == 16 and W.mainHand or nil
+	end
+	env.C_Container = {
+		GetContainerNumSlots = function(bag)
+			check(isNumber(bag), "GetContainerNumSlots: bag expected")
+			return bag <= 4 and 16 or 0
+		end,
+		GetContainerItemInfo = function(bag, slot)
+			local item = W.bags[bag] and W.bags[bag][slot]
+			if not item then
+				return nil
+			end
+			return { itemID = item.itemID, itemName = item.itemName, iconFileID = item.iconFileID or 1, stackCount = 1,
+				hyperlink = "item:" .. item.itemID, isLocked = false, isBound = false }
+		end,
+	}
+	W.resting, W.dead, W.onTaxi = false, false, false
+	env.IsResting = function()
+		return W.resting
+	end
+	env.UnitIsDeadOrGhost = function(unit)
+		check(unit == "player", "UnitIsDeadOrGhost: only the player is asked")
+		return W.dead
+	end
+	env.UnitOnTaxi = function(unit)
+		check(unit == "player", "UnitOnTaxi: only the player is asked")
+		return W.onTaxi
+	end
 	function W.ItemTooltip(itemID)
 		local lines = {}
 		local tooltip = {
