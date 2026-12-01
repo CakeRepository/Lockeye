@@ -848,7 +848,7 @@ local SPELL_NAMES = {
 	[3716] = "Torment", [7812] = "Sacrifice", [17767] = "Consume Shadows", [17735] = "Suffering",
 	[7814] = "Lash of Pain", [6358] = "Seduction", [6360] = "Soothing Kiss", [7870] = "Lesser Invisibility",
 	[687] = "Demon Skin", [696] = "Demon Skin", [706] = "Demon Armor", [1086] = "Demon Armor", [28176] = "Fel Armor",
-	[19705] = "Well Fed", [433] = "Food",
+	[19705] = "Well Fed", [433] = "Food", [20707] = "Soulstone Resurrection", [20763] = "Soulstone Resurrection",
 	[19505] = "Devour Magic", [19244] = "Spell Lock", [19478] = "Tainted Blood", [19480] = "Paranoia",
 }
 local HELPFUL = { [1454] = true, [6201] = true }
@@ -1295,11 +1295,17 @@ function H.NewWorld(options)
 	end
 	-- Your own buff by name (any rank). Like the client, addons can't ask in combat.
 	env.C_UnitAuras.GetAuraDataBySpellName = function(unit, name, filter)
-		check(unit == "player" and type(name) == "string", "GetAuraDataBySpellName: player and a name expected")
+		check(type(name) == "string", "GetAuraDataBySpellName: a name expected")
 		if W.inCombat then
 			return nil
 		end
-		for spellID, buff in pairs(W.playerBuffs) do
+		local buffs = W.playerBuffs
+		if unit ~= "player" then
+			local member = W.Unit(unit)
+			check(member ~= nil and member.member, "GetAuraDataBySpellName: the player or a group member expected")
+			buffs = member.buffs
+		end
+		for spellID, buff in pairs(buffs) do
 			if W.spellNames[spellID] == name and not (buff.expires > 0 and W.now >= buff.expires) then
 				return { spellId = spellID, name = name, duration = buff.duration, expirationTime = buff.expires, icon = buff.icon or 136197 }
 			end
@@ -1361,7 +1367,7 @@ function H.NewWorld(options)
 	env.C_AddOns = {
 		GetAddOnMetadata = function(addon, field)
 			if addon == "Lockeye" and field == "Version" then
-				return "0.6.0"
+				return "0.7.0"
 			end
 		end,
 	}
@@ -1641,8 +1647,57 @@ function H.NewWorld(options)
 		return W.resting
 	end
 	env.UnitIsDeadOrGhost = function(unit)
-		check(unit == "player", "UnitIsDeadOrGhost: only the player is asked")
-		return W.dead
+		if unit == "player" then
+			return W.dead
+		end
+		local member = W.Unit(unit)
+		check(member ~= nil and member.member, "UnitIsDeadOrGhost: the player or a group member expected")
+		return member.dead == true
+	end
+	-- Your group. W.SetGroup({ { name =, role = "HEALER", buffs = { [spell ID] = { expires = } } }, ... }, raid)
+	-- puts them in party1.. (or raid1..; the last raid unit is you); W.SetGroup(nil) leaves the group.
+	W.group = nil
+	function W.SetGroup(members, raid)
+		for unit, info in pairs(W.units) do
+			if info.member then
+				W.units[unit] = nil
+			end
+		end
+		W.group = members and { raid = raid == true, members = members } or nil
+		for i, member in ipairs(members or {}) do
+			member.member, member.hostile, member.debuffs, member.buffs = true, false, {}, member.buffs or {}
+			W.units[(raid and "raid" or "party") .. i] = member
+		end
+		W.Fire("GROUP_ROSTER_UPDATE")
+	end
+	env.IsInGroup = function()
+		return W.group ~= nil
+	end
+	env.IsInRaid = function()
+		return W.group ~= nil and W.group.raid
+	end
+	env.GetNumGroupMembers = function()
+		return W.group and #W.group.members + 1 or 0
+	end
+	env.UnitGroupRolesAssigned = function(unit)
+		local member = W.Unit(unit)
+		return member and member.member and member.role or "NONE"
+	end
+	-- Item cooldowns: W.itemCooldowns[item ID] = { start =, duration = }.
+	W.itemCooldowns = {}
+	env.C_Container.GetItemCooldown = function(itemID)
+		check(isNumber(itemID), "C_Container.GetItemCooldown: item ID expected")
+		local cooldown = W.itemCooldowns[itemID]
+		if cooldown then
+			return cooldown.start, cooldown.duration, 1
+		end
+		return 0, 0, 1
+	end
+	-- Spells known by ID: W.knownSpellIDs[spell ID] = true.
+	W.knownSpellIDs = {}
+	env.C_SpellBook.IsSpellKnown = function(spellID, bank)
+		check(isNumber(spellID), "C_SpellBook.IsSpellKnown: spell ID expected")
+		return W.knownSpellIDs[spellID] == true
 	end
 	env.UnitOnTaxi = function(unit)
 		check(unit == "player", "UnitOnTaxi: only the player is asked")

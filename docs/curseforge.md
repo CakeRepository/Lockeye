@@ -74,12 +74,14 @@ you summon one. At the demon trainer, every grimoire is marked **Known**, **Upgr
 for its demon, and a list of your demons and their ranks opens beside the trainer's window.
 Grimoire tooltips say what your demon has. **/lockeye demons** shows the list anywhere.
 
-## Armor and Firestone reminders
+## Armor, Firestone and Soulstone reminders
 
 A line above your character while your armor spell is off ("No Demon Armor on you"), and one while
-your weapon has no Firestone ("No Firestone on your weapon", with a note when you have none left to
-put on). An oil on your weapon doesn't count as a Firestone, and there's nothing about a Firestone
-while you hold a fishing pole. Both stay away in towns and inns, while you're dead and on flights.
+your weapon has no Firestone or Spellstone ("No Firestone on your weapon", with a note when you
+have none left to put on). An oil on your weapon doesn't count as a stone, and there's nothing
+about a stone while you hold a fishing pole. When your Soulstone's cooldown is up, "Soulstone
+ready" says who to put it on: you, or a healer in your group who doesn't have one yet. They stay
+away in towns and inns, while you're dead and on flights, and work in every language.
 **/lockeye reminders** changes them.
 
 For leveling, two more you can turn on under Reminders in the options (they're off at first):

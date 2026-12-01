@@ -17,15 +17,15 @@ local function Setup(options)
 	return W, W.ns.modules.Reminders
 end
 
--- Which lines show: "armor", "weapon" (the Firestone), "oil", "food", joined
--- with "+" ("armor+weapon"), or "none".
+-- Which lines show: "armor", "weapon" (the Firestone or Spellstone), "soulstone",
+-- "oil", "food", joined with "+" ("armor+weapon"), or "none".
 local function Lines(W, reminders)
 	local frame = reminders.frame
 	if not frame:IsShown() then
 		return "none"
 	end
 	local shown = {}
-	for _, name in ipairs({ "armor", "weapon", "oil", "food" }) do
+	for _, name in ipairs({ "armor", "weapon", "soulstone", "oil", "food" }) do
 		if frame[name]:IsShown() then
 			shown[#shown + 1] = name
 		end
@@ -276,10 +276,10 @@ test("/lockeye reminders check says what Lockeye sees of your weapons", function
 	H.True(W.Printed("Off hand: empty"), "nothing in the off hand")
 	H.True(W.Printed("Your buffs: Demon Armor (1086)"), "your buffs")
 	H.True(W.Printed("Tooltip line 4: Firestone 1 (60 min)"), "every tooltip line")
-	H.True(W.Printed("Firestone reminder: your weapon has a Firestone on it."), "why it's quiet")
+	H.True(W.Printed("Weapon stone reminder: your weapon has a Firestone on it."), "why it's quiet")
 	W.Wield(6256, FISHING_POLE)
 	W.Slash("reminders check")
-	H.True(W.Printed("Firestone reminder: a fishing pole in your hand."), "fishing")
+	H.True(W.Printed("Weapon stone reminder: a fishing pole in your hand."), "fishing")
 	W.resting = true
 	W.Slash("reminders check")
 	H.True(W.Printed("Reminders are quiet in towns and inns"), "says why it's quiet in town")
@@ -321,11 +321,11 @@ test("each reminder can be turned off", function()
 	H.Equal(Lines(W, reminders), "none", "all off")
 end)
 
-test("/lockeye test shows both lines", function()
+test("/lockeye test shows the lines that are turned on", function()
 	local W, reminders = Setup()
 	Settle(W)
 	W.Slash("test")
-	H.Equal(Lines(W, reminders), "armor+weapon", "test mode")
+	H.Equal(Lines(W, reminders), "armor+weapon+soulstone", "test mode")
 	W.Slash("test")
 	H.Equal(Lines(W, reminders), "none", "off again")
 end)
@@ -362,7 +362,7 @@ test("the oil and Well Fed reminders are off at first", function()
 	H.False(reminders.db.food, "Well Fed off")
 	H.Equal(Lines(W, reminders), "none", "nothing about them")
 	W.Slash("test")
-	H.Equal(Lines(W, reminders), "armor+weapon", "test mode leaves them out")
+	H.Equal(Lines(W, reminders), "armor+weapon+soulstone", "test mode leaves them out")
 end)
 
 test("with the oil reminder on, a weapon without oil shows a line, with a note when none are in your bags", function()
@@ -509,9 +509,9 @@ test("the leveling reminders are quiet in towns, turn off, and show in test mode
 	H.Equal(Lines(W, reminders), "none", "all off")
 	W.Slash("reminders on")
 	W.Slash("test")
-	H.Equal(Lines(W, reminders), "armor+weapon+oil+food", "test mode")
+	H.Equal(Lines(W, reminders), "armor+weapon+soulstone+oil+food", "test mode")
 	W.Slash("reminders armor off")
-	H.Equal(Lines(W, reminders), "weapon+oil+food", "test mode, armor turned off")
+	H.Equal(Lines(W, reminders), "weapon+soulstone+oil+food", "test mode, armor turned off")
 end)
 
 test("/lockeye reminders check says what Lockeye sees of your oil and Well Fed", function()
@@ -531,6 +531,225 @@ test("/lockeye reminders check says what Lockeye sees of your oil and Well Fed",
 	W.Slash("reminders off")
 	W.Slash("reminders check")
 	H.True(W.Printed("Reminders are turned off in the options."), "all off")
+end)
+
+---------------------------------------------------------------------------
+-- Other languages: spells and items by their IDs
+---------------------------------------------------------------------------
+test("in German, the stone, oil and Well Fed are found by their IDs", function()
+	local W, reminders = Setup({ locale = "deDE" })
+	W.spellNames[17951], W.spellNames[19705] = "Feuerstein herstellen", "Satt"
+	W.known["Feuerstein herstellen"] = 3000
+	W.Wield(15000, STAFF)
+	Settle(W)
+	H.Equal(Lines(W, reminders), "weapon", "knows Feuerstein herstellen")
+	local row = reminders.frame.weapon
+	H.Equal(row.note.text, "None in your bags: make one", "none in your bags")
+	W.bags[0] = { [3] = { itemID = 1254, itemName = "Geringer Feuerstein", iconFileID = 4242 } }
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(row.note.text, "", "a Geringer Feuerstein in your bags")
+	W.weaponEnchants[0] = { { kind = IMBUE, id = 1803, expires = W.now + 3600, name = "Feuerstein 1" } }
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W, reminders), "none", "the imbue")
+	W.Slash("reminders oil on")
+	H.Equal(Lines(W, reminders), "oil", "no oil")
+	H.Equal(reminders.frame.oil.note.text, "None in your bags", "no oil in your bags")
+	W.bags[0][4] = { itemID = 20746, itemName = "Geringes Zauberöl" }
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(reminders.frame.oil.note.text, "", "a Geringes Zauberöl in your bags")
+	-- Without the game's list, the German tooltip ("Feuerstein 1 (60 min)")
+	-- isn't read as an oil or as no stone: as read before.
+	W.enchantsHidden = true
+	Settle(W)
+	H.Equal(Lines(W, reminders), "oil", "as read before")
+	W.enchantsHidden = false
+	W.Slash("reminders food on")
+	H.Equal(Lines(W, reminders), "oil+food", "not Satt")
+	W.playerBuffs[19705] = { duration = 900, expires = W.now + 900 }
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "oil", "Satt")
+end)
+
+test("knowing Create Firestone by its spell ID alone is enough", function()
+	local W, reminders = Setup({ locale = "frFR" })
+	W.knownSpellIDs[6366] = true
+	W.Wield(15000, STAFF)
+	Settle(W)
+	H.Equal(Lines(W, reminders), "weapon", "reminded")
+end)
+
+---------------------------------------------------------------------------
+-- Spellstone
+---------------------------------------------------------------------------
+test("a Spellstone counts like a Firestone, and the line names the stones you make", function()
+	local W, reminders = Setup()
+	W.known["Create Spellstone"] = 5000
+	W.Wield(15000, STAFF)
+	Settle(W)
+	H.Equal(Lines(W, reminders), "weapon", "knows Create Spellstone")
+	local row = reminders.frame.weapon
+	H.Equal(row.text.text, "No Spellstone on your weapon", "a Spellstone")
+	W.known["Create Firestone"] = 3000
+	W.Fire("SPELLS_CHANGED")
+	H.Equal(row.text.text, "No Firestone or Spellstone on your weapon", "both")
+	W.bags[0] = { [2] = { itemID = 13602, itemName = "Greater Spellstone", iconFileID = 4343 } }
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(row.note.text, "", "a Spellstone in your bags")
+	H.Equal(row.icon.texture, 4343, "its icon")
+	W.bags[0] = { [2] = { itemID = 99001, itemName = "Master Spellstone" } }
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(row.note.text, "", "one Lockeye doesn't know by ID, by its English name")
+	W.weaponEnchants[0] = { { kind = IMBUE, id = 2000, expires = W.now + 3600, name = "Spellstone 1" } }
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W, reminders), "none", "a Spellstone on")
+	W.weaponEnchants[0] = { { kind = IMBUE, id = 2000, expires = W.now + 3600, name = "Spellstone 1", listed = false } }
+	W.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W, reminders), "none", "its tooltip line, \"Spellstone 1 (60 min)\"")
+end)
+
+test("a Spellstone in your bags, or a stone on your weapon, turns the weapon line on", function()
+	local W, reminders = Setup()
+	W.bags[0] = { [2] = { itemID = 5522, itemName = "Spellstone" } }
+	W.Fire("BAG_UPDATE_DELAYED")
+	W.Wield(15000, STAFF)
+	Settle(W)
+	H.Equal(Lines(W, reminders), "weapon", "a Spellstone seen")
+	H.Equal(reminders.frame.weapon.text.text, "No Spellstone on your weapon", "named")
+	local W2, reminders2 = Setup()
+	W2.Wield(15000, STAFF)
+	W2.weaponEnchants[0] = { Firestone(W2, 60) }
+	W2.Fire("WEAPON_ENCHANT_CHANGED")
+	H.Equal(Lines(W2, reminders2), "none", "a stone on, never seen before")
+	W2.Advance(61)
+	H.Equal(Lines(W2, reminders2), "weapon", "it ran out")
+end)
+
+---------------------------------------------------------------------------
+-- Soulstone
+---------------------------------------------------------------------------
+local SOULSTONE, SOULSTONE_BUFF = 16893, 20763
+
+-- Ready, knowing Create Soulstone, with a Soulstone in your bags (and armor
+-- that lasts through the cooldown).
+local function ReadyToStone(W)
+	Ready(W)
+	W.playerBuffs[DEMON_ARMOR_2] = { duration = 7200, expires = W.now + 7200 }
+	W.known["Create Soulstone"] = 3000
+	W.bags[0][7] = { itemID = SOULSTONE, itemName = "Soulstone", iconFileID = 4545 }
+	W.Fire("BAG_UPDATE_DELAYED")
+	Settle(W)
+end
+
+test("a ready Soulstone shows a line saying to put it on yourself when you're alone", function()
+	local W, reminders = Setup()
+	Ready(W)
+	H.Equal(Lines(W, reminders), "none", "you don't make Soulstones yet")
+	local row = reminders.frame.soulstone
+	W.known["Create Soulstone"] = 3000
+	Settle(W)
+	H.Equal(Lines(W, reminders), "soulstone", "knows Create Soulstone")
+	H.Equal(row.note.text, "None in your bags: make one", "none made yet")
+	ReadyToStone(W)
+	H.Equal(Lines(W, reminders), "soulstone", "ready")
+	H.Equal(row.text.text, "Soulstone ready", "text")
+	H.Equal(row.note.text, "Put it on yourself", "alone")
+	H.Equal(row.icon.texture, 4545, "the Soulstone's icon")
+	W.playerBuffs[SOULSTONE_BUFF] = { duration = 1800, expires = W.now + 1800 }
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "none", "one on you already")
+	W.playerBuffs[SOULSTONE_BUFF] = nil
+	W.Fire("UNIT_AURA", "player")
+	W.EnterCombat()
+	H.Equal(Lines(W, reminders), "none", "not in a fight")
+	W.LeaveCombat()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "soulstone", "after the fight")
+	W.Slash("reminders soulstone off")
+	H.Equal(Lines(W, reminders), "none", "turned off")
+	W.Slash("test")
+	H.Equal(Lines(W, reminders), "armor+weapon", "test mode leaves it out when turned off")
+end)
+
+test("using a Soulstone hides the line for its 30-minute cooldown", function()
+	local W, reminders = Setup()
+	ReadyToStone(W)
+	W.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", SOULSTONE_BUFF)
+	W.bags[0][7] = nil
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(Lines(W, reminders), "none", "used")
+	W.Advance(29 * 60, 1)
+	H.Equal(Lines(W, reminders), "none", "29 minutes later")
+	W.Advance(61, 1)
+	H.Equal(Lines(W, reminders), "soulstone", "30 minutes later")
+	H.Equal(reminders.frame.soulstone.note.text, "None in your bags: make one", "none left")
+	-- The game's cooldown on a Soulstone in your bags.
+	W.bags[0][7] = { itemID = SOULSTONE, itemName = "Soulstone" }
+	W.itemCooldowns[SOULSTONE] = { start = W.now - 600, duration = 1800 }
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(Lines(W, reminders), "none", "the game says 20 minutes left")
+	-- The stone leaves your bags, and the game says no more: as it said.
+	W.bags[0][7], W.itemCooldowns[SOULSTONE] = nil, nil
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(Lines(W, reminders), "none", "remembered")
+	W.Advance(20 * 60 + 1, 1)
+	H.Equal(Lines(W, reminders), "soulstone", "its cooldown is up")
+end)
+
+test("the Soulstone's cooldown is kept for this character between sessions", function()
+	local W, reminders = Setup()
+	ReadyToStone(W)
+	W.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", SOULSTONE_BUFF)
+	H.Equal(Lines(W, reminders), "none", "used")
+	local W2 = H.NewWorld({ charVariables = W.env.LockeyeCharDB })
+	H.LoadAddon(W2, ROOT)
+	local reminders2 = W2.ns.modules.Reminders
+	Settle(W2)
+	H.Equal(Lines(W2, reminders2), "none", "still on cooldown next session")
+	W2.Advance(31 * 60, 1)
+	H.Equal(Lines(W2, reminders2), "soulstone", "ready")
+end)
+
+test("in a group, the Soulstone line names a healer who doesn't have one", function()
+	local W, reminders = Setup()
+	ReadyToStone(W)
+	local note = reminders.frame.soulstone.note
+	local ana, tom = { name = "Ana", role = "HEALER" }, { name = "Tom", role = "TANK" }
+	W.SetGroup({ tom, ana })
+	H.Equal(note.text, "Put it on Ana", "the healer")
+	ana.buffs[20707] = { duration = 1800, expires = W.now + 1800 } -- from another warlock
+	Settle(W)
+	H.Equal(note.text, "Put it on yourself", "the healer has one")
+	W.playerBuffs[SOULSTONE_BUFF] = { duration = 1800, expires = W.now + 1800 }
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(note.text, "Put it on someone without one", "the healer and you have one")
+	W.playerBuffs[SOULSTONE_BUFF] = nil
+	W.SetGroup({ { name = "Bo" } })
+	H.Equal(note.text, "Put it on your healer", "no roles picked")
+	W.SetGroup({ { name = "Ana", role = "HEALER", dead = true }, { name = "Eve", role = "HEALER" } })
+	H.Equal(note.text, "Put it on Eve", "not the dead one")
+	W.SetGroup({ { name = "Tom", role = "TANK" }, { name = "Ana", role = "HEALER" } }, true)
+	H.Equal(note.text, "Put it on Ana", "in a raid")
+	W.SetGroup(nil)
+	H.Equal(note.text, "Put it on yourself", "alone again")
+end)
+
+test("/lockeye reminders check says what Lockeye sees of your Soulstone and stones", function()
+	local W = Setup()
+	ReadyToStone(W)
+	W.Slash("reminders check")
+	H.True(W.Printed("Game language: enUS"), "the language")
+	H.True(W.Printed("Soulstone in your bags: Soulstone"), "the Soulstone")
+	H.True(W.Printed("You know Create Soulstone."), "the spell")
+	H.True(W.Printed("No Spellstone in your bags."), "no Spellstone")
+	H.True(W.Printed("Lockeye doesn't see Create Spellstone in your spellbook."), "no Create Spellstone")
+	H.True(W.Printed("Soulstone cooldown: ready."), "ready")
+	H.True(W.Printed("Soulstone reminder: your Soulstone is ready. Put it on yourself."), "the reminder")
+	W.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", SOULSTONE_BUFF)
+	W.Slash("reminders soulstone off")
+	W.Slash("reminders check")
+	H.True(W.Printed("Soulstone cooldown: 30 min left."), "on cooldown")
+	H.True(W.Printed("Soulstone reminder: your Soulstone is on cooldown."), "why")
+	H.True(W.Printed("Turned off in the options: Soulstone, oil, Well Fed."), "what's off")
 end)
 
 test("stays off for other classes", function()

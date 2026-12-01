@@ -12,9 +12,9 @@ A warlock toolkit for **World of Warcraft: Forever**. A sibling of
 - **Demon abilities:** what each of your demons knows, noted whenever you summon it. At the demon
   trainer, each grimoire is marked Known, Upgrade or New for its demon, and a list of your demons
   and their ranks sits beside the trainer's window.
-- **Reminders:** a line above your character while your armor spell is off, or your weapon has no
-  Firestone. For leveling, you can also turn on reminders for an oil on your weapon and being Well
-  Fed.
+- **Reminders:** a line above your character while your armor spell is off, your weapon has no
+  Firestone or Spellstone, or your Soulstone is ready to use again (with who to put it on). For
+  leveling, you can also turn on reminders for an oil on your weapon and being Well Fed.
 
 Type `/lockeye` (or `/leye`) for the options. `/lockeye test` shows every frame with made-up timers.
 
@@ -117,19 +117,29 @@ Above your character, with the spell's or the stone's icon:
   (Demon Skin, Demon Armor or Fel Armor), and any of them counts. In combat the game hides your
   buffs from addons, so Lockeye goes by what it read before the fight, when the armor was due to
   run out, and your own armor casts.
-- **"No Firestone on your weapon"** while the weapon in your main hand has no Firestone, with "None
-  in your bags: make one" when you're out. It starts once you know Create Firestone, so a warlock
-  who can't make one yet isn't told to. It stays quiet while you hold a fishing pole or no weapon.
-  On Forever a Firestone and an oil can be on a weapon together, so an oil doesn't count: Lockeye
-  looks for the Firestone itself: the game lists it on your weapon as an imbue (an oil is a
-  temporary enchant), and it has a line on the weapon's tooltip ("Firestone 1 (2 hours)").
-  `/lockeye reminders check` prints what Lockeye sees of your weapons, the buffs on them, your
-  Firestones and oils, and your own buffs.
+- **"No Firestone on your weapon"** while the weapon in your main hand has no Firestone or
+  Spellstone (on Forever both are weapon buffs), with "None in your bags: make one" when you're
+  out. It names the stones you make ("No Spellstone on your weapon", or "No Firestone or
+  Spellstone on your weapon" when you make both). It starts once you know Create Firestone or
+  Create Spellstone, so a warlock who can't make one yet isn't told to. It stays quiet while you
+  hold a fishing pole or no weapon. On Forever a stone and an oil can be on a weapon together, so
+  an oil doesn't count: Lockeye looks for the stone itself: the game lists it on your weapon as an
+  imbue (an oil is a temporary enchant), and it has a line on the weapon's tooltip ("Firestone 1
+  (2 hours)").
+- **"Soulstone ready"** when your Soulstone's 30-minute cooldown is up, with who to put it on:
+  yourself when you're alone, and in a group a healer who doesn't have one yet (another warlock may
+  have put one on already), or you. It needs the group to have picked roles to know who heals. It
+  stays away in fights. Lockeye reads the cooldown from a Soulstone in your bags, and remembers
+  when you used one, between sessions too.
+
+Spells and items are found by their IDs, so the reminders work in every language the game comes
+in. `/lockeye reminders check` prints what Lockeye sees of your weapons, the buffs on them, your
+stones and oils, your Soulstone's cooldown and your own buffs.
 
 For leveling, two more are under Reminders in the options. They're off until you turn them on:
 
 - **"No oil on your weapon"** while the weapon in your main hand has no oil on it. Any wizard oil
-  or mana oil counts (the game lists an oil as a temporary enchant), and a Firestone doesn't. With
+  or mana oil counts (the game lists an oil as a temporary enchant), and a stone doesn't. With
   "None in your bags" when you're out. It also stays quiet while you hold a fishing pole or no
   weapon.
 - **"Not Well Fed"** while you don't have the Well Fed buff from buff food. Eating doesn't count
@@ -149,7 +159,7 @@ Move them with `/lockeye move`; each can be turned off under Reminders in the op
 | `/lockeye nightfall on` / `off` | Turn the Nightfall alert on or off |
 | `/lockeye <setting> <value>` | Change a wand bar setting, like `/lockeye width 250` |
 | `/lockeye dots <setting> <value>` | Change a DoT tracker setting, like `/lockeye dots threshold 4` |
-| `/lockeye reminders armor off` | Turn off the armor reminder (also `firestone`, `resting`) |
+| `/lockeye reminders armor off` | Turn off the armor reminder (also `firestone`, `soulstone`, `resting`) |
 | `/lockeye reminders oil on` | Turn on the oil reminder for leveling (also `food` for Well Fed) |
 | `/lockeye demons` | Show or hide what your demons know |
 | `/lockeye demons marks off` | Turn off the grimoire marks (also `tooltips`, `panel`) |

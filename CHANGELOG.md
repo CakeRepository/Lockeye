@@ -1,5 +1,21 @@
 # Lockeye changelog
 
+## v0.7.0
+
+- **The reminders work in every language.** In German (and every language but English) the
+  Firestone reminder never showed: Lockeye looked for Create Firestone and your Firestones by their
+  English names. Spells and items are now found by their IDs, which are the same in every
+  language. The same goes for oils and Well Fed.
+- **Spellstone.** On Forever the Spellstone is a weapon buff like the Firestone. The weapon line
+  counts either one, names the stones you make ("No Spellstone on your weapon", "No Firestone or
+  Spellstone on your weapon"), and starts once you know Create Firestone or Create Spellstone.
+- **"Soulstone ready".** A line when your Soulstone's 30-minute cooldown is up, out of fights, with
+  who to put it on: yourself when you're alone; in a group, a healer who doesn't have one yet
+  (another warlock may have put one on), else you. On at first; `/lockeye reminders soulstone off`
+  turns it off.
+- `/lockeye reminders check` also says your game's language, your Spellstones and your Soulstone's
+  cooldown.
+
 ## v0.6.0
 
 - **Reminders for leveling, off until you turn them on.** Under Reminders in the options, or
