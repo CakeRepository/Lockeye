@@ -888,6 +888,10 @@ function H.NewWorld(options)
 		worldLatency = options.worldLatency or 0,
 		statsSecret = false,
 		inCombat = false,
+		-- Addon restrictions on (Enum.AddOnRestrictionType: 0 combat, 1 encounter,
+		-- 2 challenge mode, 3 PvP match): [type] = true. A boss encounter hides
+		-- your buffs from addons even out of combat.
+		restrictions = {},
 		moving = false,
 		falling = false,
 		inRange = nil, -- Shoot's range to the target: true, false or nil (no target)
@@ -986,6 +990,15 @@ function H.NewWorld(options)
 	env.InCombatLockdown = function()
 		return W.inCombat
 	end
+	env.IsEncounterInProgress = function()
+		return W.restrictions[1] == true
+	end
+	env.C_RestrictedActions = {
+		IsAddOnRestrictionActive = function(kind)
+			check(isNumber(kind), "IsAddOnRestrictionActive: a restriction type expected")
+			return W.restrictions[kind] == true
+		end,
+	}
 	env.GetLocale = function()
 		return W.locale
 	end
@@ -1120,8 +1133,14 @@ function H.NewWorld(options)
 			end
 		end
 	end
+	-- Whether the game hides auras from addons now: in combat, or a boss
+	-- encounter, challenge mode or PvP match (even out of combat).
+	function W.AurasRestricted()
+		return W.inCombat or W.restrictions[0] == true or W.restrictions[1] == true or W.restrictions[2] == true
+			or W.restrictions[3] == true
+	end
 	local function AuraSecret(aura)
-		return W.inCombat and not W.readableSpells[aura.spellID]
+		return W.AurasRestricted() and not W.readableSpells[aura.spellID]
 	end
 	-- An aura of yours on enemy that lasts duration seconds from now (0: no end).
 	function W.AddAura(enemy, spellID, duration, mine)
@@ -1253,7 +1272,7 @@ function H.NewWorld(options)
 		end,
 		ShouldSpellAuraBeSecret = function(spellID)
 			check(isNumber(spellID), "ShouldSpellAuraBeSecret: spell ID expected")
-			return W.inCombat and not W.readableSpells[spellID]
+			return W.AurasRestricted() and not W.readableSpells[spellID]
 		end,
 	}
 	-- Your own buff, as a table whose fields are secret in combat (unless readable).
@@ -1264,7 +1283,7 @@ function H.NewWorld(options)
 			return nil
 		end
 		local function field(value)
-			if W.inCombat and not W.readableSpells[spellID] then
+			if W.AurasRestricted() and not W.readableSpells[spellID] then
 				return H.Secret(value)
 			end
 			return value
@@ -1276,7 +1295,7 @@ function H.NewWorld(options)
 	-- Your own buffs one by one, in spell ID order. Not readable in combat.
 	env.C_UnitAuras.GetAuraDataByIndex = function(unit, index, filter)
 		check(unit == "player" and isNumber(index), "GetAuraDataByIndex: player and an index expected")
-		if W.inCombat then
+		if W.AurasRestricted() then
 			return nil
 		end
 		local ids = {}
@@ -1293,10 +1312,12 @@ function H.NewWorld(options)
 		end
 		return auras[index]
 	end
-	-- Your own buff by name (any rank). Like the client, addons can't ask in combat.
+	-- Your own buff by name (any rank). Like the client, it gives nothing while
+	-- auras are restricted (in combat or a boss encounter): the aura is secret
+	-- then, and this API only returns non-secret auras.
 	env.C_UnitAuras.GetAuraDataBySpellName = function(unit, name, filter)
 		check(type(name) == "string", "GetAuraDataBySpellName: a name expected")
-		if W.inCombat then
+		if W.AurasRestricted() then
 			return nil
 		end
 		local buffs = W.playerBuffs
@@ -1367,7 +1388,7 @@ function H.NewWorld(options)
 	env.C_AddOns = {
 		GetAddOnMetadata = function(addon, field)
 			if addon == "Lockeye" and field == "Version" then
-				return "0.7.0"
+				return "0.7.1"
 			end
 		end,
 	}
@@ -1380,6 +1401,7 @@ function H.NewWorld(options)
 		ItemClass = { Weapon = 2 },
 		ItemWeaponSubclass = { Staff = 10, Dagger = 15, Fishingpole = 20 },
 		TooltipDataType = { Item = 0 },
+		AddOnRestrictionType = { Combat = 0, Encounter = 1, ChallengeMode = 2, PvPMatch = 3, Map = 4, Chat = 5 },
 	}
 	env.SlashCmdList = {}
 	env.GameFontHighlightSmall = {
@@ -1828,6 +1850,20 @@ function H.NewWorld(options)
 	function W.LeaveCombat()
 		W.inCombat = false
 		W.Fire("PLAYER_REGEN_ENABLED")
+	end
+
+	-- A boss encounter starts or ends. Its restriction holds from the pull
+	-- until the boss dies, in combat or not.
+	function W.StartEncounter()
+		W.Fire("ADDON_RESTRICTION_STATE_CHANGED", 1, 1)
+		W.restrictions[1] = true
+		W.Fire("ENCOUNTER_START", 1001, "A Boss", 1, 5)
+	end
+
+	function W.EndEncounter()
+		W.restrictions[1] = nil
+		W.Fire("ENCOUNTER_END", 1001, "A Boss", 1, 5, 1)
+		W.Fire("ADDON_RESTRICTION_STATE_CHANGED", 1, 0)
 	end
 
 	-- An instant spell of yours goes off; its debuff (if enemy is given) lands

@@ -92,7 +92,9 @@ you don't have a food buff (not shown in fights, since you can't eat then).
 
 In combat, Forever hides the details of enemy debuffs from addons. Lockeye times each DoT from
 your own cast and how long that rank lasts (from the game's spell data, or what it read from the
-debuff before), remembers it per enemy, and reads your debuffs in full whenever the game allows.
+debuff before), remembers it per enemy, and reads your debuffs in full whenever the game allows. Your own buffs
+are hidden too, in combat and all through a boss fight, so the reminders go by what Lockeye read
+before.
 
 ## Options
 

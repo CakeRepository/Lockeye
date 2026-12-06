@@ -114,9 +114,9 @@ abilities in the options.
 Above your character, with the spell's or the stone's icon:
 
 - **"No Demon Armor on you"** while your armor spell is off. It names the best armor you know
-  (Demon Skin, Demon Armor or Fel Armor), and any of them counts. In combat the game hides your
-  buffs from addons, so Lockeye goes by what it read before the fight, when the armor was due to
-  run out, and your own armor casts.
+  (Demon Skin, Demon Armor or Fel Armor), and any of them counts. In combat, and all through a boss
+  fight, the game hides your buffs from addons, so Lockeye goes by what it read before, when the
+  armor was due to run out, and your own armor casts.
 - **"No Firestone on your weapon"** while the weapon in your main hand has no Firestone or
   Spellstone (on Forever both are weapon buffs), with "None in your bags: make one" when you're
   out. It names the stones you make ("No Spellstone on your weapon", or "No Firestone or

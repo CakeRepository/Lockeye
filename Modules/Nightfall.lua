@@ -79,9 +79,10 @@ local function ShadowBoltInstant()
 end
 
 -- Whether you have the Shadow Trance buff, and its end time and duration,
--- when the game shows them (nil, nil when it won't say).
+-- when the game shows them (nil, nil when it won't say: in combat or a boss
+-- encounter, unless the game flags Shadow Trance as never hidden).
 local function ReadTrance()
-	if InCombatLockdown() and not (C_Secrets and C_Secrets.ShouldSpellAuraBeSecret
+	if ns.AurasHidden() and not (C_Secrets and C_Secrets.ShouldSpellAuraBeSecret
 		and ns.Readable(C_Secrets.ShouldSpellAuraBeSecret(SHADOW_TRANCE)) == false) then
 		return nil -- can't tell
 	end

@@ -20,9 +20,10 @@
 --
 -- Armor: Demon Skin, Demon Armor or Fel Armor, whichever you know (any of them
 -- on counts). Out of combat your buffs are read by name, which covers every
--- rank. In combat the game can keep your buffs' details from addons, so the
--- line goes by what was read before the fight, your own armor casts (which
--- stay readable), and the end time read before the fight.
+-- rank. In combat, and all through a boss encounter even out of combat, the
+-- game keeps your buffs from addons (ns.AurasHidden), so the line goes by
+-- what was read before, your own armor casts (which stay readable), and the
+-- end time read before.
 --
 -- Weapon: on Forever the Firestone and the Spellstone are weapon buffs, and
 -- an oil ("Lesser Wizard Oil (5 min)") can be on a weapon along with one. The
@@ -213,10 +214,11 @@ local function IsArmor(spellID)
 	return false
 end
 
--- Reads your armor from your buffs, out of combat. In combat it keeps what it
--- knew, and an armor known to have run out has run out.
+-- Reads your armor from your buffs, out of combat. While the game hides your
+-- buffs (in combat, or a boss encounter) it keeps what it knew, and an armor
+-- known to have run out has run out.
 function Reminders:ReadArmor(now, armors)
-	if InCombatLockdown() then
+	if ns.AurasHidden() then
 		if state.armor and state.armorEnds and now >= state.armorEnds then
 			state.armor, state.armorEnds = false, nil
 		end
@@ -268,9 +270,9 @@ local function WellFed()
 end
 
 -- Reads Well Fed from your buffs, out of combat (you can't eat in a fight, so
--- the line stays away there anyway).
+-- the line stays away there anyway). Not while the game hides your buffs.
 function Reminders:ReadFood()
-	if InCombatLockdown() then
+	if ns.AurasHidden() then
 		return
 	end
 	local aura = WellFed()
@@ -511,7 +513,7 @@ end
 
 -- Whether this unit has a Soulstone on it: true, false, or nil when the game won't say.
 local function HasSoulstone(unit)
-	if InCombatLockdown() or not C_UnitAuras.GetAuraDataBySpellName then
+	if ns.AurasHidden() or not C_UnitAuras.GetAuraDataBySpellName then
 		return nil
 	end
 	local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, SpellName(SOULSTONE_BUFFS[1], L["Soulstone Resurrection"]), "HELPFUL")
@@ -629,7 +631,7 @@ function Reminders:Check(now)
 		self:ReadArmor(now, armors)
 	end
 	local quiet = not db.enabled or Away() or (db.hideResting and ns.Readable(IsResting(), false))
-	local fighting = InCombatLockdown()
+	local fighting = ns.AurasHidden() -- in combat or a boss encounter
 	local armorOff = not quiet and db.armor and #armors > 0 and state.armor == false
 	local weaponBare, why = self:WeaponState()
 	weaponBare = weaponBare and not quiet and db.firestone
@@ -726,7 +728,7 @@ function Reminders:PrintCheck()
 			end
 		end
 	end
-	if C_UnitAuras.GetAuraDataByIndex and not InCombatLockdown() then
+	if C_UnitAuras.GetAuraDataByIndex and not ns.AurasHidden() then
 		local names = {}
 		for i = 1, 40 do
 			local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
@@ -743,7 +745,7 @@ function Reminders:PrintCheck()
 	end
 	local _, why = self:WeaponState()
 	Add(L["Weapon stone reminder: %s."]:format(why))
-	if InCombatLockdown() then
+	if ns.AurasHidden() then
 		Add(L["Soulstone reminder: quiet in a fight."])
 	else
 		local _, soulWhy = self:SoulstoneState(GetTime())
@@ -772,6 +774,8 @@ function Reminders:PrintCheck()
 		Add(L["Reminders are quiet in towns and inns (/lockeye reminders resting off shows them there)."])
 	elseif InCombatLockdown() then
 		Add(L["In combat your buffs can't be read, so Lockeye goes by what it saw before the fight."])
+	elseif ns.AurasHidden() then
+		Add(L["In a boss fight your buffs can't be read, so Lockeye goes by what it saw before it."])
 	end
 	for _, line in ipairs(lines) do
 		ns.Print(line)
@@ -984,6 +988,11 @@ function Reminders:OnEnable()
 	events:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
 	events:RegisterUnitEvent("UNIT_AURA", "player")
 	events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+	-- When a boss encounter starts or ends (the game hides your buffs through
+	-- one). pcall in case a build doesn't have one of them.
+	for _, event in ipairs({ "ADDON_RESTRICTION_STATE_CHANGED", "ENCOUNTER_START", "ENCOUNTER_END" }) do
+		pcall(events.RegisterEvent, events, event)
+	end
 	self.events = events
 	self:ReadBags()
 	self:ApplyLayout()
@@ -1001,7 +1010,8 @@ Reminders.PLAYER_ENTERING_WORLD = Reminders.BAG_UPDATE_DELAYED
 
 for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "WEAPON_ENCHANT_CHANGED", "UNIT_INVENTORY_CHANGED", "BAG_UPDATE_COOLDOWN",
 	"PLAYER_UPDATE_RESTING", "PLAYER_ALIVE", "PLAYER_UNGHOST", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED",
-	"PLAYER_REGEN_DISABLED", "SPELLS_CHANGED", "UNIT_AURA" }) do
+	"PLAYER_REGEN_DISABLED", "SPELLS_CHANGED", "UNIT_AURA", "ADDON_RESTRICTION_STATE_CHANGED", "ENCOUNTER_START",
+	"ENCOUNTER_END" }) do
 	Reminders[event] = function(self)
 		self:Refresh()
 	end

@@ -1,5 +1,13 @@
 # Lockeye changelog
 
+## v0.7.1
+
+- **No more "No Demon Armor on you" in boss fights while your armor is on.** Through a boss fight
+  the game hides your buffs from addons, even at moments you aren't in combat (such as the pull),
+  and Lockeye took a hidden armor for a missing one until the boss died. Now it goes by what it
+  read before the boss fight, the same as in any other fight. The same goes for Well Fed, and the
+  Soulstone line waits until the boss is dead.
+
 ## v0.7.0
 
 - **The reminders work in every language.** In German (and every language but English) the

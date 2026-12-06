@@ -98,6 +98,72 @@ test("in combat, armor goes by what was read before the fight, its end, and your
 	H.Equal(Lines(W, reminders), "none", "read again after the fight")
 end)
 
+-- A player's report: in every boss fight, "No Demon Armor on you" with Demon
+-- Armor on, gone once the boss died. The game hides your buffs from addons
+-- from the pull until the boss dies, even while you aren't in combat.
+test("in a boss encounter, even out of combat, armor goes by what was read before it", function()
+	local W, reminders = Setup()
+	Ready(W)
+	W.StartEncounter() -- the tank pulls; you aren't in combat yet
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "on at the pull")
+	W.EnterCombat()
+	Settle(W)
+	W.LeaveCombat() -- out of combat for a moment, the boss still up
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "on through the fight")
+	W.EndEncounter()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "on after the boss dies")
+end)
+
+test("in a boss encounter, armor that runs out shows, a cast puts it back, and it's read again after", function()
+	local W, reminders = Setup()
+	Ready(W)
+	W.playerBuffs[DEMON_ARMOR_2] = { duration = 1800, expires = W.now + 20 }
+	W.Fire("UNIT_AURA", "player")
+	W.StartEncounter()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "on at the pull")
+	W.Advance(20)
+	H.Equal(Lines(W, reminders), "armor", "ran out in the encounter")
+	W.playerBuffs[DEMON_ARMOR_2] = { duration = 1800, expires = W.now + 1800 }
+	W.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", DEMON_ARMOR_2)
+	H.Equal(Lines(W, reminders), "none", "cast again")
+	W.playerBuffs[DEMON_ARMOR_2] = nil -- clicked off
+	W.EndEncounter()
+	H.Equal(Lines(W, reminders), "armor", "read again as soon as the boss dies")
+end)
+
+test("a Mythic+ or PvP match hides buffs too; just being in a dungeon doesn't", function()
+	local W, reminders = Setup()
+	Ready(W)
+	W.restrictions[3] = true -- a PvP match
+	W.playerBuffs[DEMON_ARMOR_2] = nil
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "none", "PvP match: as read before")
+	W.restrictions[3] = nil
+	W.restrictions[2] = true -- a Mythic+ run
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "none", "Mythic+: as read before")
+	W.restrictions[2] = nil
+	W.restrictions[4] = true -- in a dungeon, between bosses: buffs can be read
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "armor", "read in a dungeon")
+end)
+
+test("a boss encounter counts on a build without the game's restriction list", function()
+	local W, reminders = Setup({ missingGlobals = { C_RestrictedActions = true } })
+	Ready(W)
+	W.StartEncounter()
+	W.playerBuffs[DEMON_ARMOR_2] = nil
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "as read before")
+	W.EndEncounter()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "armor", "read after")
+end)
+
 test("no armor line when the game can't say what buffs you have", function()
 	local W, reminders = Setup()
 	W.env.C_UnitAuras.GetAuraDataBySpellName = nil
@@ -731,6 +797,26 @@ test("in a group, the Soulstone line names a healer who doesn't have one", funct
 	H.Equal(note.text, "Put it on Ana", "in a raid")
 	W.SetGroup(nil)
 	H.Equal(note.text, "Put it on yourself", "alone again")
+end)
+
+test("in a boss encounter, the Soulstone and Well Fed lines wait until the boss dies", function()
+	local W, reminders = Setup()
+	ReadyToLevel(W)
+	W.known["Create Soulstone"] = 3000
+	W.bags[0][7] = { itemID = SOULSTONE, itemName = "Soulstone", iconFileID = 4545 }
+	W.Fire("BAG_UPDATE_DELAYED")
+	Settle(W)
+	H.Equal(Lines(W, reminders), "soulstone", "Soulstone ready, Well Fed")
+	W.StartEncounter() -- out of combat, your buffs hidden
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "Well Fed as read before; no Soulstone line")
+	W.Slash("reminders check")
+	H.True(W.Printed("In a boss fight your buffs can't be read, so Lockeye goes by what it saw before it."), "the check says why")
+	H.True(W.Printed("Soulstone reminder: quiet in a fight."), "Soulstone quiet")
+	H.True(W.Printed("Well Fed reminder: you're Well Fed."), "Well Fed as read before")
+	W.playerBuffs[WELL_FED] = nil
+	W.EndEncounter()
+	H.Equal(Lines(W, reminders), "soulstone+food", "both after the boss dies")
 end)
 
 test("/lockeye reminders check says what Lockeye sees of your Soulstone and stones", function()

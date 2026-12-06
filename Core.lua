@@ -45,6 +45,34 @@ function ns.Readable(value, fallback)
 	return value
 end
 
+-- Whether the game is hiding your buffs from addons right now. It does in
+-- combat, and also all through a boss encounter, a Mythic+ run or a PvP match,
+-- even while you're out of combat (Midnight's "addon restrictions"). Then a
+-- buff the game doesn't give back may only be hidden: it's no sign the buff
+-- is gone.
+local AURA_RESTRICTIONS = { "Combat", "Encounter", "ChallengeMode", "PvPMatch" }
+
+function ns.AurasHidden()
+	if InCombatLockdown() then
+		return true
+	end
+	if IsEncounterInProgress and ns.Readable(IsEncounterInProgress(), false) == true then
+		return true
+	end
+	local kinds = Enum and Enum.AddOnRestrictionType
+	if kinds and C_RestrictedActions and C_RestrictedActions.IsAddOnRestrictionActive then
+		for _, name in ipairs(AURA_RESTRICTIONS) do
+			if kinds[name] ~= nil then
+				local ok, active = pcall(C_RestrictedActions.IsAddOnRestrictionActive, kinds[name])
+				if ok and ns.Readable(active, false) == true then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
 ---------------------------------------------------------------------------
 -- Output
 ---------------------------------------------------------------------------
