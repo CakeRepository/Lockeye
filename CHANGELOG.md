@@ -1,5 +1,14 @@
 # Lockeye changelog
 
+## v0.8.0
+
+- **"No Soul Link on you".** For warlocks with the Soul Link talent: a line while Soul Link is off,
+  with "Summon a demon first" when no demon is out. It shows in fights too, since your demon
+  dying or going away breaks the link, and goes away when you cast Soul Link again. On once you
+  know Soul Link; `/lockeye reminders soullink off` turns it off.
+- `/lockeye reminders check` also says whether you know Soul Link, whether your demon is out, and
+  what the Soul Link line sees.
+
 ## v0.7.1
 
 - **No more "No Demon Armor on you" in boss fights while your armor is on.** Through a boss fight

@@ -849,6 +849,7 @@ local SPELL_NAMES = {
 	[7814] = "Lash of Pain", [6358] = "Seduction", [6360] = "Soothing Kiss", [7870] = "Lesser Invisibility",
 	[687] = "Demon Skin", [696] = "Demon Skin", [706] = "Demon Armor", [1086] = "Demon Armor", [28176] = "Fel Armor",
 	[19705] = "Well Fed", [433] = "Food", [20707] = "Soulstone Resurrection", [20763] = "Soulstone Resurrection",
+	[19028] = "Soul Link", [25228] = "Soul Link",
 	[19505] = "Devour Magic", [19244] = "Spell Lock", [19478] = "Tainted Blood", [19480] = "Paranoia",
 }
 local HELPFUL = { [1454] = true, [6201] = true }
@@ -1388,7 +1389,7 @@ function H.NewWorld(options)
 	env.C_AddOns = {
 		GetAddOnMetadata = function(addon, field)
 			if addon == "Lockeye" and field == "Version" then
-				return "0.7.1"
+				return "0.8.0"
 			end
 		end,
 	}
@@ -1488,6 +1489,12 @@ function H.NewWorld(options)
 			book[i] = { spell[1], spell[2] }
 		end
 		W.units.pet = { name = family, family = family, hostile = false, dead = false, debuffs = {}, spells = book }
+		W.Fire("UNIT_PET", "player")
+	end
+
+	-- Your demon goes away (dismissed, or it died and is gone).
+	function W.DismissDemon()
+		W.units.pet = nil
 		W.Fire("UNIT_PET", "player")
 	end
 	env.UnitCreatureFamily = function(unit)
@@ -1673,6 +1680,9 @@ function H.NewWorld(options)
 			return W.dead
 		end
 		local member = W.Unit(unit)
+		if unit == "pet" then
+			return member ~= nil and member.dead == true
+		end
 		check(member ~= nil and member.member, "UnitIsDeadOrGhost: the player or a group member expected")
 		return member.dead == true
 	end

@@ -1,7 +1,7 @@
--- Reminders: a line on screen while your armor spell is off, one while the
--- weapon in your main hand has no Firestone or Spellstone on it, and one
--- when your Soulstone is ready to use again, so you can put them back up
--- before the next fight. For leveling, two more you turn on in the options
+-- Reminders: a line on screen while your armor spell is off, one while Soul
+-- Link is off (once you know it), one while the weapon in your main hand has
+-- no Firestone or Spellstone on it, and one when your Soulstone is ready to
+-- use again, so you can put them back up before the next fight. For leveling, two more you turn on in the options
 -- (off at first): one while your weapon has no oil, and one while you aren't
 -- Well Fed.
 --
@@ -24,6 +24,11 @@
 -- game keeps your buffs from addons (ns.AurasHidden), so the line goes by
 -- what was read before, your own armor casts (which stay readable), and the
 -- end time read before.
+--
+-- Soul Link: the Demonology talent, a buff on you while your demon is out.
+-- Read like the armor; in fights, a demon that's gone or dead takes Soul Link
+-- with it (the line shows then, so you can link the next one), and your own
+-- Soul Link cast puts it on. With no demon out, the line says to summon one.
 --
 -- Weapon: on Forever the Firestone and the Spellstone are weapon buffs, and
 -- an oil ("Lesser Wizard Oil (5 min)") can be on a weapon along with one. The
@@ -53,6 +58,7 @@ local L = ns.L
 local Reminders = ns:NewModule("Reminders", {
 	enabled = true,
 	armor = true, -- remind me when my armor spell is off
+	soullink = true, -- remind me when Soul Link is off (once I know it)
 	firestone = true, -- remind me when my weapon has no Firestone or Spellstone
 	soulstone = true, -- remind me when my Soulstone is ready
 	oil = false, -- for leveling: remind me when my weapon has no oil
@@ -68,6 +74,7 @@ Reminders.slashPrefix = "reminders"
 -- Spells by spell ID, every rank, with the English name as a fallback. The
 -- last armor you know is the one the reminder names.
 local ARMORS = { { 687, "Demon Skin" }, { 706, "Demon Armor" }, { 28176, "Fel Armor" } }
+local SOUL_LINK = { { 19028, "Soul Link" } } -- the talent; its buff has the same name
 local CREATE_FIRESTONE = { { 6366, "Create Firestone (Lesser)" }, { 17951, "Create Firestone" },
 	{ 17952, "Create Firestone (Greater)" }, { 17953, "Create Firestone (Major)" } }
 local CREATE_SPELLSTONE = { { 2362, "Create Spellstone" }, { 17727, "Create Spellstone (Greater)" },
@@ -96,6 +103,7 @@ local LAST_BAG = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
 local CHECK_SECONDS = 1 -- buffs run out without always saying so
 local FIRESTONE_ICON = "Interface\\Icons\\INV_Ammo_FireTar"
 local SOULSTONE_ICON = "Interface\\Icons\\Spell_Shadow_SoulGem"
+local SOUL_LINK_ICON = "Interface\\Icons\\Spell_Shadow_GatherShadows"
 local OIL_ICON = "Interface\\Icons\\INV_Potion_105"
 local WELL_FED_ICON = 136000 -- Interface\Icons\Spell_Misc_Food, every Well Fed's icon
 local ROW_HEIGHT = 28
@@ -114,6 +122,9 @@ local state = {
 	unfed = false,
 	armor = nil, -- your armor spell: true on, false off, nil not read yet
 	armorEnds = nil, -- when it runs out (GetTime), if known
+	soulLink = nil, -- Soul Link: true on, false off, nil not read yet
+	linkOff = false,
+	linkNote = nil, -- "Summon a demon first" while no demon is out
 	fed = nil, -- Well Fed: true on, false off, nil not read yet
 	inBags = false, -- a Firestone or Spellstone is in your bags
 	soulInBags = false,
@@ -239,6 +250,59 @@ function Reminders:ReadArmor(now, armors)
 		end
 	end
 	state.armor, state.armorEnds = false, nil
+end
+
+---------------------------------------------------------------------------
+-- Soul Link
+---------------------------------------------------------------------------
+local function SoulLinkName()
+	return SpellName(SOUL_LINK[1][1], L[SOUL_LINK[1][2]])
+end
+
+local function IsSoulLink(spellID)
+	if spellID == nil or ns.IsSecret(spellID) then
+		return false
+	end
+	return spellID == SOUL_LINK[1][1] or (C_Spell.GetSpellName and Text(C_Spell.GetSpellName(spellID))) == SoulLinkName()
+end
+
+-- Whether your demon is out: true, false (none, or dead), nil when the game won't say.
+local function DemonOut()
+	local exists = UnitExists("pet")
+	if ns.IsSecret(exists) then
+		return nil
+	end
+	if not exists then
+		return false
+	end
+	return not ns.Readable(UnitIsDeadOrGhost("pet"), false)
+end
+
+-- Reads Soul Link from your buffs. While the game hides them (in combat, or
+-- a boss encounter) it keeps what it knew; a demon that's gone takes Soul
+-- Link with it either way.
+function Reminders:ReadSoulLink(demon)
+	if demon == false then
+		state.soulLink = false
+		return
+	end
+	if ns.AurasHidden() or not C_UnitAuras.GetAuraDataBySpellName then
+		return
+	end
+	local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", SoulLinkName(), "HELPFUL")
+	if not ok or ns.IsSecret(aura) then
+		return -- can't tell
+	end
+	state.soulLink = type(aura) == "table"
+end
+
+local function SoulLinkWhy(demon)
+	if state.soulLink == true then
+		return L["Soul Link is on you"]
+	elseif state.soulLink == false then
+		return demon == false and L["no demon out, so no Soul Link"] or L["no Soul Link on you"]
+	end
+	return L["Lockeye can't tell yet"]
 end
 
 ---------------------------------------------------------------------------
@@ -633,6 +697,18 @@ function Reminders:Check(now)
 	local quiet = not db.enabled or Away() or (db.hideResting and ns.Readable(IsResting(), false))
 	local fighting = ns.AurasHidden() -- in combat or a boss encounter
 	local armorOff = not quiet and db.armor and #armors > 0 and state.armor == false
+	local linkOff, linkWhy = false, "off"
+	if db.soullink then
+		if Knows(SOUL_LINK) then
+			local demon = DemonOut()
+			self:ReadSoulLink(demon)
+			linkWhy = SoulLinkWhy(demon)
+			linkOff = not quiet and state.soulLink == false
+			state.linkNote = demon == false and L["Summon a demon first"] or nil
+		else
+			linkWhy = L["you don't know Soul Link"]
+		end
+	end
 	local weaponBare, why = self:WeaponState()
 	weaponBare = weaponBare and not quiet and db.firestone
 	local soulReady, soulWhy = false, "off"
@@ -654,13 +730,14 @@ function Reminders:Check(now)
 		self:ReadFood()
 		unfed = not quiet and not fighting and state.fed == false
 	end
-	local sig = table.concat({ tostring(armorOff), tostring(weaponBare), why, state.stoneName, tostring(soulReady), soulWhy,
-		state.soulNote or "", tostring(oilBare), oilWhy, tostring(unfed) }, "|")
+	local sig = table.concat({ tostring(armorOff), linkWhy, tostring(linkOff), tostring(weaponBare), why, state.stoneName,
+		tostring(soulReady), soulWhy, state.soulNote or "", tostring(oilBare), oilWhy, tostring(unfed) }, "|")
 	if sig ~= state.sig then
-		ns.Debug("Reminders:", armorOff and "armor off;" or "armor fine;", "stone:", why .. ";", "Soulstone:", soulWhy,
+		ns.Debug("Reminders:", armorOff and "armor off;" or "armor fine;", "Soul Link:", linkWhy .. ";", "stone:", why .. ";",
+			"Soulstone:", soulWhy,
 			state.soulNote and "(" .. state.soulNote .. ");" or ";", "oil:", oilWhy .. ";", unfed and "not Well Fed" or "food fine")
 		state.sig, state.dirty = sig, true
-		state.armorOff, state.weaponBare, state.weaponWhy = armorOff, weaponBare, why
+		state.armorOff, state.linkOff, state.weaponBare, state.weaponWhy = armorOff, linkOff, weaponBare, why
 		state.soulReady, state.soulWhy, state.oilBare, state.oilWhy, state.unfed = soulReady, soulWhy, oilBare, oilWhy, unfed
 	end
 end
@@ -683,6 +760,11 @@ function Reminders:PrintCheck()
 		Add(Knows(kind[2]) and L["You know %s."]:format(L[kind[4]])
 			or L["Lockeye doesn't see %s in your spellbook."]:format(L[kind[4]]))
 	end
+	local knowsLink, demon = Knows(SOUL_LINK), DemonOut()
+	Add(knowsLink and L["You know %s."]:format(SoulLinkName())
+		or L["Lockeye doesn't see %s in your spellbook."]:format(SoulLinkName()))
+	Add(demon == true and L["Your demon is out."] or demon == false and L["No demon out."]
+		or L["Lockeye can't tell whether your demon is out."])
 	local oil = FindInBags(OILS)
 	Add(oil and L["Oil in your bags: %s"]:format(Text(oil.itemName) or "?") or L["No wizard oil or mana oil in your bags."])
 	local left = self:SoulstoneCooldown(GetTime())
@@ -743,6 +825,10 @@ function Reminders:PrintCheck()
 		end
 		Add(L["Your buffs: %s"]:format(#names > 0 and table.concat(names, ", ") or L["none"]))
 	end
+	if knowsLink then
+		self:ReadSoulLink(demon)
+	end
+	Add(L["Soul Link reminder: %s."]:format(knowsLink and SoulLinkWhy(demon) or L["you don't know Soul Link"]))
 	local _, why = self:WeaponState()
 	Add(L["Weapon stone reminder: %s."]:format(why))
 	if ns.AurasHidden() then
@@ -757,7 +843,7 @@ function Reminders:PrintCheck()
 	Add(L["Well Fed reminder: %s."]:format(FoodWhy()))
 	local db = self.db
 	local off = {}
-	for _, reminder in ipairs({ { "armor", L["armor"] }, { "firestone", L["Firestone or Spellstone"] },
+	for _, reminder in ipairs({ { "armor", L["armor"] }, { "soullink", L["Soul Link"] }, { "firestone", L["Firestone or Spellstone"] },
 		{ "soulstone", L["Soulstone"] }, { "oil", L["oil"] }, { "food", L["Well Fed"] } }) do
 		if not db[reminder[1]] then
 			off[#off + 1] = reminder[2]
@@ -786,7 +872,7 @@ end
 ---------------------------------------------------------------------------
 -- The lines
 ---------------------------------------------------------------------------
-local ROWS = { "armor", "weapon", "soulstone", "oil", "food" }
+local ROWS = { "armor", "soullink", "weapon", "soulstone", "oil", "food" }
 
 local function CreateRow(frame)
 	local row = CreateFrame("Frame", nil, frame)
@@ -840,18 +926,20 @@ function Reminders:ApplyLayout()
 	self:Refresh()
 end
 
--- Which lines to show: armor, stone, Soulstone, oil, Well Fed. The real
--- ones, or a sample of each one that's turned on.
+-- Which lines to show: armor, Soul Link, stone, Soulstone, oil, Well Fed.
+-- The real ones, or a sample of each one that's turned on (Soul Link's once
+-- you know it).
 function Reminders:Lines()
 	local db = self.db
 	local sample = state.test or state.preview or ns:IsUnlocked()
-	return (sample and db.armor) or state.armorOff, (sample and db.firestone) or state.weaponBare,
+	return (sample and db.armor) or state.armorOff, (sample and db.soullink and Knows(SOUL_LINK)) or state.linkOff,
+		(sample and db.firestone) or state.weaponBare,
 		(sample and db.soulstone) or state.soulReady, (sample and db.oil) or state.oilBare, (sample and db.food) or state.unfed
 end
 
 function Reminders:Render()
 	local frame = self.frame
-	local showArmor, showWeapon, showSoul, showOil, showFood = self:Lines()
+	local showArmor, showLink, showWeapon, showSoul, showOil, showFood = self:Lines()
 	local rows = {}
 	local function Show(row, shown, icon, text, note)
 		if shown then
@@ -864,6 +952,8 @@ function Reminders:Render()
 	end
 	Show(frame.armor, showArmor, C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(self.armorID or 706) or nil,
 		L["No %s on you"]:format(self.armorName or SpellName(706, "Demon Armor")))
+	Show(frame.soullink, showLink, C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(SOUL_LINK[1][1]) or SOUL_LINK_ICON,
+		L["No %s on you"]:format(SoulLinkName()), state.linkOff and state.linkNote)
 	Show(frame.weapon, showWeapon, charDB and charDB.icon or FIRESTONE_ICON, L["No %s on your weapon"]:format(L[state.stoneName]),
 		state.weaponBare and not state.inBags and L["None in your bags: make one"])
 	Show(frame.soulstone, showSoul, soulDB and soulDB.icon or SOULSTONE_ICON, L["Soulstone ready"],
@@ -932,6 +1022,7 @@ function Reminders:GetOptionSections()
 	local controls = {
 		{ type = "toggle", label = L["Show reminders"], key = "enabled", slash = "enabled" },
 		{ type = "toggle", label = L["When my armor spell is off"], key = "armor", slash = "armor" },
+		{ type = "toggle", label = L["When my Soul Link is off"], key = "soullink", slash = "soullink" },
 		{ type = "toggle", label = L["When my weapon has no Firestone or Spellstone"], key = "firestone", slash = "firestone" },
 		{ type = "toggle", label = L["When my Soulstone is ready"], key = "soulstone", slash = "soulstone" },
 		{ type = "toggle", label = L["Not in towns and inns"], key = "hideResting", slash = "resting" },
@@ -939,6 +1030,7 @@ function Reminders:GetOptionSections()
 			self:PrintCheck()
 		end },
 		{ type = "color", label = L["Text color"], key = "color", slash = "color" },
+		{ type = "note", text = L["The Soul Link line starts once you know Soul Link, and shows in fights too: your demon dying or going away breaks the link. With no demon out, it says to summon one."] },
 		{ type = "note", text = L["The weapon line starts once you know Create Firestone or Create Spellstone, and stays quiet while you hold a fishing pole. An oil can be on your weapon along with a stone, so it doesn't count. The Soulstone line shows out of fights when its 30-minute cooldown is up, and says who to put it on: a healer in your group who doesn't have one, or you."] },
 		{ type = "header", label = L["For leveling"] },
 		{ type = "toggle", label = L["When my weapon has no oil"], key = "oil", slash = "oil" },
@@ -952,7 +1044,7 @@ function Reminders:GetOptionSections()
 	return {
 		{
 			name = L["Reminders"],
-			keys = { "enabled", "armor", "firestone", "soulstone", "oil", "food", "hideResting", "color", "position", "scale" },
+			keys = { "enabled", "armor", "soullink", "firestone", "soulstone", "oil", "food", "hideResting", "color", "position", "scale" },
 			controls = controls,
 		},
 	}
@@ -988,6 +1080,7 @@ function Reminders:OnEnable()
 	events:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
 	events:RegisterUnitEvent("UNIT_AURA", "player")
 	events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+	events:RegisterUnitEvent("UNIT_PET", "player")
 	-- When a boss encounter starts or ends (the game hides your buffs through
 	-- one). pcall in case a build doesn't have one of them.
 	for _, event in ipairs({ "ADDON_RESTRICTION_STATE_CHANGED", "ENCOUNTER_START", "ENCOUNTER_END" }) do
@@ -1011,17 +1104,21 @@ Reminders.PLAYER_ENTERING_WORLD = Reminders.BAG_UPDATE_DELAYED
 for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "WEAPON_ENCHANT_CHANGED", "UNIT_INVENTORY_CHANGED", "BAG_UPDATE_COOLDOWN",
 	"PLAYER_UPDATE_RESTING", "PLAYER_ALIVE", "PLAYER_UNGHOST", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED",
 	"PLAYER_REGEN_DISABLED", "SPELLS_CHANGED", "UNIT_AURA", "ADDON_RESTRICTION_STATE_CHANGED", "ENCOUNTER_START",
-	"ENCOUNTER_END" }) do
+	"ENCOUNTER_END", "UNIT_PET" }) do
 	Reminders[event] = function(self)
 		self:Refresh()
 	end
 end
 
--- Casting your armor puts it on, even in combat when your buffs can't be read.
+-- Casting your armor or Soul Link puts it on, even in combat when your buffs
+-- can't be read.
 -- Using a Soulstone starts its 30-minute cooldown.
 function Reminders:UNIT_SPELLCAST_SUCCEEDED(_, _, spellID)
 	if IsArmor(spellID) then
 		state.armor, state.armorEnds = true, nil
+		self:Refresh()
+	elseif IsSoulLink(spellID) then
+		state.soulLink = true
 		self:Refresh()
 	elseif IsSoulstoneUse(spellID) then
 		if soulDB then

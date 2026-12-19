@@ -17,15 +17,15 @@ local function Setup(options)
 	return W, W.ns.modules.Reminders
 end
 
--- Which lines show: "armor", "weapon" (the Firestone or Spellstone), "soulstone",
--- "oil", "food", joined with "+" ("armor+weapon"), or "none".
+-- Which lines show: "armor", "soullink", "weapon" (the Firestone or Spellstone),
+-- "soulstone", "oil", "food", joined with "+" ("armor+weapon"), or "none".
 local function Lines(W, reminders)
 	local frame = reminders.frame
 	if not frame:IsShown() then
 		return "none"
 	end
 	local shown = {}
-	for _, name in ipairs({ "armor", "weapon", "soulstone", "oil", "food" }) do
+	for _, name in ipairs({ "armor", "soullink", "weapon", "soulstone", "oil", "food" }) do
 		if frame[name]:IsShown() then
 			shown[#shown + 1] = name
 		end
@@ -394,6 +394,168 @@ test("/lockeye test shows the lines that are turned on", function()
 	H.Equal(Lines(W, reminders), "armor+weapon+soulstone", "test mode")
 	W.Slash("test")
 	H.Equal(Lines(W, reminders), "none", "off again")
+end)
+
+---------------------------------------------------------------------------
+-- Soul Link
+---------------------------------------------------------------------------
+local SOUL_LINK, SOUL_LINK_BUFF = 19028, 25228
+
+-- Ready, knowing Soul Link, with a Felhunter out and linked.
+local function Linked(W)
+	Ready(W)
+	W.known["Soul Link"] = 0
+	W.SummonDemon("Felhunter", {})
+	W.playerBuffs[SOUL_LINK_BUFF] = { duration = 0, expires = 0 }
+	W.Fire("UNIT_AURA", "player")
+	Settle(W)
+end
+
+test("a line while Soul Link is off, once you know it", function()
+	local W, reminders = Setup()
+	Ready(W)
+	W.SummonDemon("Felhunter", {})
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "you don't know Soul Link")
+	W.known["Soul Link"] = 0
+	W.Fire("SPELLS_CHANGED")
+	H.Equal(Lines(W, reminders), "soullink", "known, not on")
+	local row = reminders.frame.soullink
+	H.Equal(row.text.text, "No Soul Link on you", "text")
+	H.Equal(row.note.text, "", "a demon is out: no note")
+	H.Equal(row.icon.texture, 100000 + SOUL_LINK, "Soul Link's icon")
+	W.playerBuffs[SOUL_LINK_BUFF] = { duration = 0, expires = 0 }
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "none", "on")
+	W.playerBuffs[SOUL_LINK_BUFF] = nil
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "soullink", "clicked off")
+	W.Slash("reminders soullink off")
+	H.Equal(Lines(W, reminders), "none", "turned off")
+	W.Slash("reminders soullink on")
+	W.Slash("reminders armor off")
+	W.resting = true
+	W.Fire("PLAYER_UPDATE_RESTING")
+	H.Equal(Lines(W, reminders), "none", "quiet in towns")
+end)
+
+test("with no demon out, the line says to summon one", function()
+	local W, reminders = Setup()
+	Linked(W)
+	H.Equal(Lines(W, reminders), "none", "linked")
+	W.DismissDemon() -- before the game takes the buff off: no demon is enough
+	H.Equal(Lines(W, reminders), "soullink", "no demon, at once")
+	Settle(W)
+	H.Equal(Lines(W, reminders), "soullink", "no demon")
+	H.Equal(reminders.frame.soullink.note.text, "Summon a demon first", "note")
+	W.playerBuffs[SOUL_LINK_BUFF] = nil
+	W.SummonDemon("Voidwalker", {})
+	Settle(W)
+	H.Equal(Lines(W, reminders), "soullink", "a new demon isn't linked yet")
+	H.Equal(reminders.frame.soullink.note.text, "", "no note with a demon out")
+end)
+
+test("in a fight, your demon dying breaks Soul Link, and your cast links the next one", function()
+	local W, reminders = Setup()
+	Linked(W)
+	W.EnterCombat()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "as read before the fight")
+	W.units.pet.dead = true
+	Settle(W)
+	H.Equal(Lines(W, reminders), "soullink", "the demon died")
+	H.Equal(reminders.frame.soullink.note.text, "Summon a demon first", "note")
+	W.DismissDemon()
+	W.SummonDemon("Voidwalker", {}) -- Fel Domination
+	W.playerBuffs[SOUL_LINK_BUFF] = nil
+	Settle(W)
+	H.Equal(Lines(W, reminders), "soullink", "the new demon isn't linked")
+	W.playerBuffs[SOUL_LINK_BUFF] = { duration = 0, expires = 0 }
+	W.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", SOUL_LINK)
+	H.Equal(Lines(W, reminders), "none", "linked by your cast")
+	W.LeaveCombat()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "read after the fight")
+end)
+
+test("no Soul Link line when the game can't say what buffs you have", function()
+	local W, reminders = Setup()
+	Ready(W)
+	local bySpellName = W.env.C_UnitAuras.GetAuraDataBySpellName
+	W.env.C_UnitAuras.GetAuraDataBySpellName = function(unit, name, ...)
+		if name == "Soul Link" then
+			return H.Secret({ name = name })
+		end
+		return bySpellName(unit, name, ...)
+	end
+	W.known["Soul Link"] = 0
+	W.SummonDemon("Felhunter", {})
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "a hidden answer")
+	W.env.C_UnitAuras.GetAuraDataBySpellName = nil
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "no way to ask")
+end)
+
+test("in a boss encounter, Soul Link goes by what was read before it", function()
+	local W, reminders = Setup()
+	Linked(W)
+	W.StartEncounter()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "on at the pull")
+	W.playerBuffs[SOUL_LINK_BUFF] = nil
+	W.EndEncounter()
+	H.Equal(Lines(W, reminders), "soullink", "read when the boss dies")
+end)
+
+test("in German, Soul Link is found by its ID", function()
+	local W, reminders = Setup({ locale = "deDE" })
+	Ready(W)
+	W.spellNames[SOUL_LINK], W.spellNames[SOUL_LINK_BUFF] = "Seelenverbindung", "Seelenverbindung"
+	W.knownSpellIDs[SOUL_LINK] = true
+	W.SummonDemon("Teufelsjäger", {})
+	Settle(W)
+	H.Equal(Lines(W, reminders), "soullink", "known by its ID")
+	H.Equal(reminders.frame.soullink.text.text, "No Seelenverbindung on you", "the game's name for it")
+	W.playerBuffs[SOUL_LINK_BUFF] = { duration = 0, expires = 0 }
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "none", "the buff by its name in German")
+end)
+
+test("/lockeye reminders check says what Lockeye sees of Soul Link and your demon", function()
+	local W, reminders = Setup()
+	Linked(W)
+	W.Slash("reminders check")
+	H.True(W.Printed("You know Soul Link."), "known")
+	H.True(W.Printed("Your demon is out."), "demon out")
+	H.True(W.Printed("Soul Link reminder: Soul Link is on you."), "on")
+	H.True(W.Printed("Soul Link (25228)"), "the buff with its ID")
+	W.DismissDemon()
+	W.Slash("reminders check")
+	H.True(W.Printed("No demon out."), "no demon")
+	H.True(W.Printed("Soul Link reminder: no demon out, so no Soul Link."), "why")
+	W.SummonDemon("Imp", {})
+	W.playerBuffs[SOUL_LINK_BUFF] = nil
+	W.Slash("reminders check")
+	H.True(W.Printed("Soul Link reminder: no Soul Link on you."), "off with a demon out")
+	W.Slash("reminders soullink off")
+	W.Slash("reminders check")
+	H.True(W.Printed("Turned off in the options: Soul Link, oil, Well Fed."), "what's off")
+	W.Slash("test")
+	H.Equal(Lines(W, reminders), "armor+weapon+soulstone", "test mode leaves it out when turned off")
+	W.Slash("test")
+	W.Slash("reminders soullink on")
+	W.Slash("test")
+	H.Equal(Lines(W, reminders), "armor+soullink+weapon+soulstone", "test mode shows it once you know it")
+end)
+
+test("without Soul Link, the check says so", function()
+	local W = Setup()
+	Ready(W)
+	W.Slash("reminders check")
+	H.True(W.Printed("Lockeye doesn't see Soul Link in your spellbook."), "not known")
+	H.True(W.Printed("Soul Link reminder: you don't know Soul Link."), "why")
+	H.True(W.Printed("No demon out."), "no demon")
 end)
 
 ---------------------------------------------------------------------------

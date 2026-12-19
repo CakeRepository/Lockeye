@@ -117,6 +117,9 @@ Above your character, with the spell's or the stone's icon:
   (Demon Skin, Demon Armor or Fel Armor), and any of them counts. In combat, and all through a boss
   fight, the game hides your buffs from addons, so Lockeye goes by what it read before, when the
   armor was due to run out, and your own armor casts.
+- **"No Soul Link on you"** while Soul Link is off, once you know it (the Demonology talent), with
+  "Summon a demon first" when no demon is out. It shows in fights too: your demon dying or going
+  away breaks the link, and the line goes away when you cast Soul Link again.
 - **"No Firestone on your weapon"** while the weapon in your main hand has no Firestone or
   Spellstone (on Forever both are weapon buffs), with "None in your bags: make one" when you're
   out. It names the stones you make ("No Spellstone on your weapon", or "No Firestone or

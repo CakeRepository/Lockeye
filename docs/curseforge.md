@@ -76,7 +76,8 @@ Grimoire tooltips say what your demon has. **/lockeye demons** shows the list an
 
 ## Armor, Firestone and Soulstone reminders
 
-A line above your character while your armor spell is off ("No Demon Armor on you"), and one while
+A line above your character while your armor spell is off ("No Demon Armor on you"), one while Soul
+Link is off once you know it ("Summon a demon first" when no demon is out), and one while
 your weapon has no Firestone or Spellstone ("No Firestone on your weapon", with a note when you
 have none left to put on). An oil on your weapon doesn't count as a stone, and there's nothing
 about a stone while you hold a fishing pole. When your Soulstone's cooldown is up, "Soulstone
