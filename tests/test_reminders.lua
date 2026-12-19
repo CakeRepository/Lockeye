@@ -17,15 +17,16 @@ local function Setup(options)
 	return W, W.ns.modules.Reminders
 end
 
--- Which lines show: "armor", "soullink", "weapon" (the Firestone or Spellstone),
--- "soulstone", "oil", "food", joined with "+" ("armor+weapon"), or "none".
+-- Which lines show: "armor", "soullink", "sacrifice", "weapon" (the Firestone or Spellstone),
+-- "soulstone", "healthstone", "shards", "oil", "food", joined with "+"
+-- ("armor+weapon"), or "none".
 local function Lines(W, reminders)
 	local frame = reminders.frame
 	if not frame:IsShown() then
 		return "none"
 	end
 	local shown = {}
-	for _, name in ipairs({ "armor", "soullink", "weapon", "soulstone", "oil", "food" }) do
+	for _, name in ipairs({ "armor", "soullink", "sacrifice", "weapon", "soulstone", "healthstone", "shards", "oil", "food" }) do
 		if frame[name]:IsShown() then
 			shown[#shown + 1] = name
 		end
@@ -556,6 +557,261 @@ test("without Soul Link, the check says so", function()
 	H.True(W.Printed("Lockeye doesn't see Soul Link in your spellbook."), "not known")
 	H.True(W.Printed("Soul Link reminder: you don't know Soul Link."), "why")
 	H.True(W.Printed("No demon out."), "no demon")
+end)
+
+---------------------------------------------------------------------------
+-- Demonic Sacrifice
+---------------------------------------------------------------------------
+local DEMONIC_SACRIFICE, TOUCH_OF_SHADOW, FEL_ENERGY = 18788, 18791, 18792
+
+-- Ready, knowing Demonic Sacrifice, with the Succubus sacrificed for Touch of Shadow.
+local function Sacrificed(W)
+	Ready(W)
+	W.known["Demonic Sacrifice"] = 0
+	W.playerBuffs[TOUCH_OF_SHADOW] = { duration = 1800, expires = W.now + 1800 }
+	W.Fire("UNIT_AURA", "player")
+	Settle(W)
+end
+
+test("a line while no Demonic Sacrifice buff is on you, once you know it", function()
+	local W, reminders = Setup()
+	Ready(W)
+	W.SummonDemon("Succubus", {})
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "you don't know Demonic Sacrifice")
+	W.known["Demonic Sacrifice"] = 0
+	W.Fire("SPELLS_CHANGED")
+	H.Equal(Lines(W, reminders), "sacrifice", "a demon out, not sacrificed")
+	local row = reminders.frame.sacrifice
+	H.Equal(row.text.text, "No Demonic Sacrifice on you", "text")
+	H.Equal(row.note.text, "Sacrifice your demon", "note")
+	H.Equal(row.icon.texture, 100000 + DEMONIC_SACRIFICE, "the spell's icon")
+	W.DismissDemon()
+	Settle(W)
+	H.Equal(row.note.text, "Summon a demon, then sacrifice it", "no demon out")
+	W.playerBuffs[FEL_ENERGY] = { duration = 1800, expires = W.now + 1800 } -- the Felhunter's
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "none", "any demon's buff counts")
+	W.playerBuffs[FEL_ENERGY] = nil
+	W.Fire("UNIT_AURA", "player")
+	H.Equal(Lines(W, reminders), "sacrifice", "ran out")
+	W.resting = true
+	W.Fire("PLAYER_UPDATE_RESTING")
+	H.Equal(Lines(W, reminders), "none", "quiet in towns")
+	W.resting = false
+	W.Fire("PLAYER_UPDATE_RESTING")
+	W.Slash("reminders sacrifice off")
+	H.Equal(Lines(W, reminders), "none", "turned off")
+end)
+
+test("in a boss encounter, even out of combat, Demonic Sacrifice goes by what was read before it", function()
+	local W, reminders = Setup()
+	Sacrificed(W)
+	W.StartEncounter()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "on at the pull")
+	W.EndEncounter()
+	H.Equal(Lines(W, reminders), "none", "on after")
+end)
+
+test("in a fight, Demonic Sacrifice goes by its end time, a demon summoned, and your cast", function()
+	local W, reminders = Setup()
+	Sacrificed(W)
+	W.playerBuffs[TOUCH_OF_SHADOW] = { duration = 1800, expires = W.now + 20 }
+	W.Fire("UNIT_AURA", "player")
+	W.EnterCombat()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "as read before the fight")
+	W.Advance(20)
+	H.Equal(Lines(W, reminders), "sacrifice", "ran out mid-fight")
+	W.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", DEMONIC_SACRIFICE)
+	H.Equal(Lines(W, reminders), "none", "sacrificed again")
+	W.SummonDemon("Voidwalker", {}) -- summoning one ends it
+	Settle(W)
+	H.Equal(Lines(W, reminders), "sacrifice", "a demon summoned")
+	W.StartEncounter()
+	W.LeaveCombat()
+	W.DismissDemon()
+	W.playerBuffs[TOUCH_OF_SHADOW] = { duration = 1800, expires = W.now + 1800 }
+	Settle(W)
+	H.Equal(Lines(W, reminders), "sacrifice", "a boss fight: as before")
+	W.EndEncounter()
+	H.Equal(Lines(W, reminders), "none", "read when the boss dies")
+end)
+
+test("knowing Soul Link too: the Soul Link line goes instead, quiet while you've sacrificed", function()
+	local W, reminders = Setup()
+	Sacrificed(W)
+	W.known["Soul Link"] = 0
+	W.Fire("SPELLS_CHANGED")
+	H.Equal(Lines(W, reminders), "none", "sacrificed: no Soul Link line")
+	W.playerBuffs[TOUCH_OF_SHADOW] = nil
+	W.SummonDemon("Felhunter", {})
+	Settle(W)
+	H.Equal(Lines(W, reminders), "soullink", "a demon out, not linked: the Soul Link line only")
+	W.Slash("test")
+	H.Equal(Lines(W, reminders), "armor+soullink+weapon+soulstone", "test mode leaves the sacrifice line out")
+end)
+
+test("with the sacrifice line off, a sacrifice still keeps the Soul Link line quiet", function()
+	local W, reminders = Setup()
+	Ready(W)
+	W.Slash("reminders sacrifice off")
+	W.known["Demonic Sacrifice"], W.known["Soul Link"] = 0, 0
+	W.playerBuffs[TOUCH_OF_SHADOW] = { duration = 1800, expires = W.now + 1800 }
+	W.Fire("SPELLS_CHANGED")
+	H.Equal(Lines(W, reminders), "none", "sacrificed")
+end)
+
+test("/lockeye reminders check says what Lockeye sees of Demonic Sacrifice", function()
+	local W = Setup()
+	Sacrificed(W)
+	W.Slash("reminders check")
+	H.True(W.Printed("You know Demonic Sacrifice."), "known")
+	H.True(W.Printed("Demonic Sacrifice reminder: a Demonic Sacrifice buff is on you."), "on")
+	H.True(W.Printed("Touch of Shadow (18791)"), "the buff with its ID")
+	W.known["Soul Link"] = 0
+	W.Slash("reminders check")
+	H.True(W.Printed("Soul Link reminder: your demon is sacrificed."), "Soul Link quiet")
+	H.True(W.Printed("Demonic Sacrifice reminder: you know Soul Link too, so the Soul Link line goes instead."), "both")
+	W.known["Soul Link"] = nil
+	W.playerBuffs[TOUCH_OF_SHADOW] = nil
+	W.SummonDemon("Imp", {})
+	W.Slash("reminders check")
+	H.True(W.Printed("Demonic Sacrifice reminder: your demon is out, not sacrificed."), "demon out")
+	W.Slash("reminders sacrifice off")
+	W.Slash("reminders check")
+	H.True(W.Printed("Turned off in the options: Demonic Sacrifice, oil, Well Fed."), "what's off")
+	W.Slash("reminders sacrifice on")
+	W.Slash("test")
+	H.True(W.ns.modules.Reminders.frame.sacrifice:IsShown(), "test mode shows it")
+end)
+
+test("without Demonic Sacrifice, the check says so", function()
+	local W = Setup()
+	Ready(W)
+	W.Slash("reminders check")
+	H.True(W.Printed("Lockeye doesn't see Demonic Sacrifice in your spellbook."), "not known")
+	H.True(W.Printed("Demonic Sacrifice reminder: you don't know Demonic Sacrifice."), "why")
+end)
+
+---------------------------------------------------------------------------
+-- Healthstone and Soul Shards
+---------------------------------------------------------------------------
+local SOUL_SHARD, LESSER_HEALTHSTONE = 6265, 5511
+
+-- Puts this many Soul Shards in your bags (bag 1), one per slot as the game has them.
+local function Shards(W, count)
+	W.bags[1] = {}
+	for slot = 1, count do
+		W.bags[1][slot] = { itemID = SOUL_SHARD, itemName = "Soul Shard", iconFileID = 6060 }
+	end
+	W.Fire("BAG_UPDATE_DELAYED")
+end
+
+test("a line while you have no Healthstone, once you know Create Healthstone", function()
+	local W, reminders = Setup()
+	Ready(W)
+	Shards(W, 5)
+	H.Equal(Lines(W, reminders), "none", "you don't make Healthstones yet")
+	W.known["Create Healthstone (Lesser)"] = 3000
+	W.Fire("SPELLS_CHANGED")
+	H.Equal(Lines(W, reminders), "healthstone", "none in your bags")
+	local row = reminders.frame.healthstone
+	H.Equal(row.text.text, "No Healthstone in your bags", "text")
+	H.Equal(row.note.text, "", "you have Soul Shards to make one")
+	W.bags[0][9] = { itemID = LESSER_HEALTHSTONE, itemName = "Lesser Healthstone", iconFileID = 7070 }
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(Lines(W, reminders), "none", "made one")
+	W.EnterCombat()
+	W.bags[0][9] = nil -- used it
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(Lines(W, reminders), "none", "not in a fight")
+	W.LeaveCombat()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "healthstone", "after the fight")
+	H.Equal(row.icon.texture, 7070, "the last Healthstone's icon")
+	Shards(W, 0)
+	H.Equal(row.note.text, "No Soul Shards to make one", "no Soul Shards")
+	W.resting = true
+	W.Fire("PLAYER_UPDATE_RESTING")
+	H.Equal(Lines(W, reminders), "none", "quiet in towns")
+	W.resting = false
+	W.Fire("PLAYER_UPDATE_RESTING")
+	W.Slash("reminders healthstone off")
+	W.Slash("reminders shards off")
+	H.Equal(Lines(W, reminders), "none", "turned off")
+end)
+
+test("a line while you're low on Soul Shards, once one has been in your bags", function()
+	local W, reminders = Setup()
+	Ready(W)
+	H.Equal(Lines(W, reminders), "none", "never had a Soul Shard")
+	Shards(W, 1)
+	H.Equal(Lines(W, reminders), "shards", "1 is low")
+	local row = reminders.frame.shards
+	H.Equal(row.text.text, "Low on Soul Shards", "text")
+	H.Equal(row.note.text, "1 left", "note")
+	Shards(W, 3)
+	H.Equal(Lines(W, reminders), "none", "3 is enough")
+	Shards(W, 0)
+	H.Equal(Lines(W, reminders), "shards", "none left")
+	H.Equal(row.note.text, "None left", "note")
+	W.EnterCombat()
+	Settle(W)
+	H.Equal(Lines(W, reminders), "none", "not in a fight")
+	W.LeaveCombat()
+	Shards(W, 2)
+	W.Slash("reminders shardsmin 2")
+	H.Equal(Lines(W, reminders), "none", "2 is enough when low means fewer than 2")
+	W.bags[1] = { [1] = { itemID = 99003, itemName = "Soul Shard", stackCount = 1 } }
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(row.note.text, "1 left", "by its English name")
+	W.resting = true
+	W.Fire("PLAYER_UPDATE_RESTING")
+	H.Equal(Lines(W, reminders), "none", "quiet in towns")
+end)
+
+test("Soul Shards are counted by stack, and the count is kept for this character", function()
+	local W, reminders = Setup()
+	Ready(W)
+	W.bags[2] = { [1] = { itemID = SOUL_SHARD, itemName = "Soul Shard", stackCount = 2 } }
+	W.Fire("BAG_UPDATE_DELAYED")
+	H.Equal(reminders.frame.shards.note.text, "2 left", "a stack of 2")
+	H.True(W.env.LockeyeCharDB.shards.seen, "seen, kept per character")
+end)
+
+test("/lockeye reminders check says what Lockeye sees of your Healthstone and Soul Shards", function()
+	local W, reminders = Setup()
+	Ready(W)
+	W.known["Create Healthstone (Lesser)"] = 3000
+	Shards(W, 2)
+	W.Slash("reminders check")
+	H.True(W.Printed("No Healthstone in your bags."), "no Healthstone")
+	H.True(W.Printed("You know Create Healthstone."), "the spell")
+	H.True(W.Printed("Soul Shards in your bags: 2."), "the count")
+	H.True(W.Printed("Healthstone reminder: no Healthstone in your bags."), "Healthstone why")
+	H.True(W.Printed("Soul Shard reminder: 2 in your bags, fewer than 3."), "Soul Shard why")
+	W.bags[0][9] = { itemID = LESSER_HEALTHSTONE, itemName = "Lesser Healthstone" }
+	Shards(W, 4)
+	W.Slash("reminders check")
+	H.True(W.Printed("Healthstone in your bags: Lesser Healthstone"), "the Healthstone")
+	H.True(W.Printed("Healthstone reminder: you have a Healthstone."), "has one")
+	H.True(W.Printed("Soul Shard reminder: 4 in your bags."), "enough")
+	W.Slash("reminders healthstone off")
+	W.Slash("reminders check")
+	H.True(W.Printed("Turned off in the options: Healthstone, oil, Well Fed."), "what's off")
+	W.Slash("reminders healthstone on")
+	W.Slash("test")
+	H.Equal(Lines(W, reminders), "armor+weapon+soulstone+healthstone+shards", "test mode")
+end)
+
+test("without Create Healthstone or a Soul Shard, the check says why the lines are quiet", function()
+	local W = Setup()
+	Ready(W)
+	W.Slash("reminders check")
+	H.True(W.Printed("Healthstone reminder: you don't make Healthstones yet."), "Healthstone")
+	H.True(W.Printed("Soul Shard reminder: no Soul Shard has been in your bags yet."), "Soul Shards")
 end)
 
 ---------------------------------------------------------------------------

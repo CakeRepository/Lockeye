@@ -849,7 +849,8 @@ local SPELL_NAMES = {
 	[7814] = "Lash of Pain", [6358] = "Seduction", [6360] = "Soothing Kiss", [7870] = "Lesser Invisibility",
 	[687] = "Demon Skin", [696] = "Demon Skin", [706] = "Demon Armor", [1086] = "Demon Armor", [28176] = "Fel Armor",
 	[19705] = "Well Fed", [433] = "Food", [20707] = "Soulstone Resurrection", [20763] = "Soulstone Resurrection",
-	[19028] = "Soul Link", [25228] = "Soul Link",
+	[19028] = "Soul Link", [25228] = "Soul Link", [18788] = "Demonic Sacrifice", [18789] = "Burning Wish",
+	[18790] = "Fel Stamina", [18791] = "Touch of Shadow", [18792] = "Fel Energy",
 	[19505] = "Devour Magic", [19244] = "Spell Lock", [19478] = "Tainted Blood", [19480] = "Paranoia",
 }
 local HELPFUL = { [1454] = true, [6201] = true }
@@ -1389,7 +1390,7 @@ function H.NewWorld(options)
 	env.C_AddOns = {
 		GetAddOnMetadata = function(addon, field)
 			if addon == "Lockeye" and field == "Version" then
-				return "0.8.0"
+				return "0.9.0"
 			end
 		end,
 	}
@@ -1667,7 +1668,7 @@ function H.NewWorld(options)
 			if not item then
 				return nil
 			end
-			return { itemID = item.itemID, itemName = item.itemName, iconFileID = item.iconFileID or 1, stackCount = 1,
+			return { itemID = item.itemID, itemName = item.itemName, iconFileID = item.iconFileID or 1, stackCount = item.stackCount or 1,
 				hyperlink = "item:" .. item.itemID, isLocked = false, isBound = false }
 		end,
 	}

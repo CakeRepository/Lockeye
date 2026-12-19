@@ -129,6 +129,13 @@ Above your character, with the spell's or the stone's icon:
   an oil doesn't count: Lockeye looks for the stone itself: the game lists it on your weapon as an
   imbue (an oil is a temporary enchant), and it has a line on the weapon's tooltip ("Firestone 1
   (2 hours)").
+- **"No Demonic Sacrifice on you"** once you know Demonic Sacrifice, saying to sacrifice your demon
+  or to summon one first. With Soul Link too, the Soul Link line goes instead, quiet while your
+  demon is sacrificed.
+- **"No Healthstone in your bags"** out of fights, once you know Create Healthstone, with "No Soul
+  Shards to make one" when you're out of shards.
+- **"Low on Soul Shards"** out of fights while you have fewer than 3 (you can change the number),
+  with how many are left. It starts once a Soul Shard has been in your bags.
 - **"Soulstone ready"** when your Soulstone's 30-minute cooldown is up, with who to put it on:
   yourself when you're alone, and in a group a healer who doesn't have one yet (another warlock may
   have put one on already), or you. It needs the group to have picked roles to know who heals. It

@@ -81,7 +81,9 @@ Link is off once you know it ("Summon a demon first" when no demon is out), and 
 your weapon has no Firestone or Spellstone ("No Firestone on your weapon", with a note when you
 have none left to put on). An oil on your weapon doesn't count as a stone, and there's nothing
 about a stone while you hold a fishing pole. When your Soulstone's cooldown is up, "Soulstone
-ready" says who to put it on: you, or a healer in your group who doesn't have one yet. They stay
+ready" says who to put it on: you, or a healer in your group who doesn't have one yet. "No Demonic Sacrifice on
+you" is for builds that sacrifice their demon. "No Healthstone in your bags" and "Low on Soul
+Shards" show out of fights. They stay
 away in towns and inns, while you're dead and on flights, and work in every language.
 **/lockeye reminders** changes them.
 

@@ -1,7 +1,9 @@
 -- Reminders: a line on screen while your armor spell is off, one while Soul
 -- Link is off (once you know it), one while the weapon in your main hand has
 -- no Firestone or Spellstone on it, and one when your Soulstone is ready to
--- use again, so you can put them back up before the next fight. For leveling, two more you turn on in the options
+-- use again, so you can put them back up before the next fight. Also one
+-- while you have no Healthstone (once you know Create Healthstone), and one
+-- while you're low on Soul Shards. For leveling, two more you turn on in the options
 -- (off at first): one while your weapon has no oil, and one while you aren't
 -- Well Fed.
 --
@@ -24,6 +26,18 @@
 -- game keeps your buffs from addons (ns.AurasHidden), so the line goes by
 -- what was read before, your own armor casts (which stay readable), and the
 -- end time read before.
+--
+-- Demonic Sacrifice: the talent that sacrifices your demon for a buff (one
+-- per demon). A line while none of those buffs is on you, saying to sacrifice
+-- your demon, or to summon one first. Read like the armor; in fights its end
+-- time counts, and a demon out means it's gone (summoning one ends it). If you
+-- know Soul Link too, the Soul Link line goes instead, and stays quiet while a
+-- sacrifice buff is on you.
+--
+-- Healthstone and Soul Shards: counted in your bags, by item ID or English
+-- name. Both lines stay away in fights; the Healthstone one notes when you
+-- have no Soul Shard to make one, and the Soul Shard one starts once one has
+-- been in your bags on this character.
 --
 -- Soul Link: the Demonology talent, a buff on you while your demon is out.
 -- Read like the armor; in fights, a demon that's gone or dead takes Soul Link
@@ -59,8 +73,12 @@ local Reminders = ns:NewModule("Reminders", {
 	enabled = true,
 	armor = true, -- remind me when my armor spell is off
 	soullink = true, -- remind me when Soul Link is off (once I know it)
+	sacrifice = true, -- remind me when I haven't sacrificed my demon (once I know Demonic Sacrifice)
 	firestone = true, -- remind me when my weapon has no Firestone or Spellstone
 	soulstone = true, -- remind me when my Soulstone is ready
+	healthstone = true, -- remind me when I have no Healthstone (once I know Create Healthstone)
+	shards = true, -- remind me when I'm low on Soul Shards
+	shardsMin = 3, -- fewer Soul Shards than this is low
 	oil = false, -- for leveling: remind me when my weapon has no oil
 	food = false, -- for leveling: remind me when I'm not Well Fed
 	hideResting = true, -- not in towns and inns
@@ -75,12 +93,18 @@ Reminders.slashPrefix = "reminders"
 -- last armor you know is the one the reminder names.
 local ARMORS = { { 687, "Demon Skin" }, { 706, "Demon Armor" }, { 28176, "Fel Armor" } }
 local SOUL_LINK = { { 19028, "Soul Link" } } -- the talent; its buff has the same name
+local DEMONIC_SACRIFICE = { { 18788, "Demonic Sacrifice" } }
+-- Its buffs, one per demon: Imp, Voidwalker, Succubus, Felhunter.
+local SACRIFICE_BUFFS = { { 18789, "Burning Wish" }, { 18790, "Fel Stamina" }, { 18791, "Touch of Shadow" },
+	{ 18792, "Fel Energy" } }
 local CREATE_FIRESTONE = { { 6366, "Create Firestone (Lesser)" }, { 17951, "Create Firestone" },
 	{ 17952, "Create Firestone (Greater)" }, { 17953, "Create Firestone (Major)" } }
 local CREATE_SPELLSTONE = { { 2362, "Create Spellstone" }, { 17727, "Create Spellstone (Greater)" },
 	{ 17728, "Create Spellstone (Major)" } }
 local CREATE_SOULSTONE = { { 693, "Create Soulstone (Minor)" }, { 20752, "Create Soulstone (Lesser)" },
 	{ 20755, "Create Soulstone" }, { 20756, "Create Soulstone (Greater)" }, { 20757, "Create Soulstone (Major)" } }
+local CREATE_HEALTHSTONE = { { 6201, "Create Healthstone (Minor)" }, { 6202, "Create Healthstone (Lesser)" },
+	{ 5699, "Create Healthstone" }, { 11729, "Create Healthstone (Greater)" }, { 11730, "Create Healthstone (Major)" } }
 -- The buff a Soulstone puts on someone, every rank (using one casts it).
 local SOULSTONE_BUFFS = { 20707, 20762, 20763, 20764, 20765 }
 local WELL_FED = 19705 -- a Well Fed buff, for the name in the client's language
@@ -88,6 +112,11 @@ local WELL_FED = 19705 -- a Well Fed buff, for the name in the client's language
 local FIRESTONES = { ids = { [1254] = true, [13699] = true, [13700] = true, [13701] = true }, names = { "Firestone" } }
 local SPELLSTONES = { ids = { [5522] = true, [13602] = true, [13603] = true }, names = { "Spellstone" } }
 local SOULSTONES = { ids = { [5232] = true, [16892] = true, [16893] = true, [16895] = true, [16896] = true }, names = { "Soulstone" } }
+-- Every Healthstone, with the ones Improved Healthstone makes.
+local HEALTHSTONES = { ids = { [5512] = true, [5511] = true, [5509] = true, [5510] = true, [9421] = true,
+	[19004] = true, [19005] = true, [19006] = true, [19007] = true, [19008] = true, [19009] = true, [19010] = true,
+	[19011] = true, [19012] = true, [19013] = true }, names = { "Healthstone" } }
+local SOUL_SHARDS = { ids = { [6265] = true }, names = { "Soul Shard" } }
 local OILS = { ids = { [20744] = true, [20745] = true, [20746] = true, [20747] = true, [20748] = true, [20749] = true,
 	[20750] = true, [23123] = true }, names = { "Wizard Oil", "Mana Oil" } }
 
@@ -104,6 +133,9 @@ local CHECK_SECONDS = 1 -- buffs run out without always saying so
 local FIRESTONE_ICON = "Interface\\Icons\\INV_Ammo_FireTar"
 local SOULSTONE_ICON = "Interface\\Icons\\Spell_Shadow_SoulGem"
 local SOUL_LINK_ICON = "Interface\\Icons\\Spell_Shadow_GatherShadows"
+local SACRIFICE_ICON = "Interface\\Icons\\Spell_Shadow_PsychicScream"
+local HEALTHSTONE_ICON = "Interface\\Icons\\INV_Stone_04"
+local SOUL_SHARD_ICON = "Interface\\Icons\\INV_Misc_Gem_Amethyst_02"
 local OIL_ICON = "Interface\\Icons\\INV_Potion_105"
 local WELL_FED_ICON = 136000 -- Interface\Icons\Spell_Misc_Food, every Well Fed's icon
 local ROW_HEIGHT = 28
@@ -113,6 +145,8 @@ local charDB -- .firestone: { seen = a Firestone was in your bags, spellstone = 
 --              imbue = a stone was on your weapon, icon = the last stone's icon }
 local oilDB -- .oil: { icon = the icon of the last oil in your bags }
 local soulDB -- .soulstone: { seen = one was in your bags, readyAt = when its cooldown ends (time()), icon }
+local healthDB -- .healthstone: { icon = the last Healthstone's icon }
+local shardDB -- .shards: { seen = a Soul Shard was in your bags }
 local state = {
 	sig = nil, -- what the last check found, to tell when it changes
 	armorOff = false,
@@ -125,9 +159,17 @@ local state = {
 	soulLink = nil, -- Soul Link: true on, false off, nil not read yet
 	linkOff = false,
 	linkNote = nil, -- "Summon a demon first" while no demon is out
+	sacrifice = nil, -- a Demonic Sacrifice buff: true on, false off, nil not read yet
+	sacrificeEnds = nil, -- when it runs out (GetTime), if known
+	sacrificeOff = false,
+	sacrificeNote = nil,
 	fed = nil, -- Well Fed: true on, false off, nil not read yet
 	inBags = false, -- a Firestone or Spellstone is in your bags
 	soulInBags = false,
+	healthInBags = false, -- a Healthstone is in your bags
+	healthOff = false,
+	shards = 0, -- Soul Shards in your bags
+	shardsLow = false,
 	oilInBags = false,
 	stoneName = "Firestone", -- "Firestone", "Spellstone" or "Firestone or Spellstone"
 	soulNote = nil, -- who to put your Soulstone on
@@ -170,31 +212,59 @@ local function Knows(spells)
 	return false
 end
 
--- The first item in your bags of this kind: by item ID, or by its English name.
-local function FindInBags(kind)
+-- Whether a bag item is of this kind: by item ID, or by its English name.
+local function IsKind(info, kind)
+	local itemID, name = ns.Readable(info.itemID), Text(info.itemName)
+	if itemID and kind.ids[itemID] then
+		return true
+	end
+	if name then
+		name = name:lower()
+		for _, part in ipairs(kind.names) do
+			if name:find(L[part]:lower(), 1, true) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Calls fn(info) for each item in your bags.
+local function EachInBags(fn)
 	if not (C_Container and C_Container.GetContainerNumSlots) then
-		return nil
+		return
 	end
 	for bag = 0, LAST_BAG do
 		for slot = 1, ns.Readable(C_Container.GetContainerNumSlots(bag), 0) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
-			if type(info) == "table" then
-				local itemID, name = ns.Readable(info.itemID), Text(info.itemName)
-				if itemID and kind.ids[itemID] then
-					return info
-				end
-				if name then
-					name = name:lower()
-					for _, part in ipairs(kind.names) do
-						if name:find(L[part]:lower(), 1, true) then
-							return info
-						end
-					end
-				end
+			if type(info) == "table" and fn(info) then
+				return
 			end
 		end
 	end
-	return nil
+end
+
+-- The first item in your bags of this kind.
+local function FindInBags(kind)
+	local found
+	EachInBags(function(info)
+		if IsKind(info, kind) then
+			found = info
+			return true
+		end
+	end)
+	return found
+end
+
+-- How many items of this kind are in your bags.
+local function CountInBags(kind)
+	local count = 0
+	EachInBags(function(info)
+		if IsKind(info, kind) then
+			count = count + ns.Readable(info.stackCount, 1)
+		end
+	end)
+	return count
 end
 
 ---------------------------------------------------------------------------
@@ -259,11 +329,17 @@ local function SoulLinkName()
 	return SpellName(SOUL_LINK[1][1], L[SOUL_LINK[1][2]])
 end
 
-local function IsSoulLink(spellID)
+-- Whether a spell ID from a cast is this spell (by ID, or by name for other ranks).
+local function IsSpell(spells, spellID)
 	if spellID == nil or ns.IsSecret(spellID) then
 		return false
 	end
-	return spellID == SOUL_LINK[1][1] or (C_Spell.GetSpellName and Text(C_Spell.GetSpellName(spellID))) == SoulLinkName()
+	return spellID == spells[1][1]
+		or (C_Spell.GetSpellName and Text(C_Spell.GetSpellName(spellID))) == SpellName(spells[1][1], L[spells[1][2]])
+end
+
+local function IsSoulLink(spellID)
+	return IsSpell(SOUL_LINK, spellID)
 end
 
 -- Whether your demon is out: true, false (none, or dead), nil when the game won't say.
@@ -294,6 +370,40 @@ function Reminders:ReadSoulLink(demon)
 		return -- can't tell
 	end
 	state.soulLink = type(aura) == "table"
+end
+
+-- Reads your Demonic Sacrifice buff. While the game hides your buffs it keeps
+-- what it knew, a buff known to have run out has run out, and a demon out
+-- means it's gone.
+function Reminders:ReadSacrifice(now, demon)
+	if ns.AurasHidden() or not C_UnitAuras.GetAuraDataBySpellName then
+		if demon == true or (state.sacrifice and state.sacrificeEnds and now >= state.sacrificeEnds) then
+			state.sacrifice, state.sacrificeEnds = false, nil
+		end
+		return
+	end
+	for _, buff in ipairs(SACRIFICE_BUFFS) do
+		local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "player", SpellName(buff[1], L[buff[2]]), "HELPFUL")
+		if not ok or ns.IsSecret(aura) then
+			return -- can't tell
+		end
+		if type(aura) == "table" then
+			local expires = ns.Readable(aura.expirationTime)
+			state.sacrifice = true
+			state.sacrificeEnds = type(expires) == "number" and expires > 0 and expires or nil
+			return
+		end
+	end
+	state.sacrifice, state.sacrificeEnds = false, nil
+end
+
+local function SacrificeWhy(demon)
+	if state.sacrifice == true then
+		return L["a Demonic Sacrifice buff is on you"]
+	elseif state.sacrifice == false then
+		return demon == true and L["your demon is out, not sacrificed"] or L["no Demonic Sacrifice buff on you"]
+	end
+	return L["Lockeye can't tell yet"]
 end
 
 local function SoulLinkWhy(demon)
@@ -676,6 +786,39 @@ function Reminders:ReadBags()
 	if oil and oilDB then
 		oilDB.icon = ns.Readable(oil.iconFileID) or oilDB.icon
 	end
+	local health = FindInBags(HEALTHSTONES)
+	state.healthInBags = health ~= nil
+	if health and healthDB then
+		healthDB.icon = ns.Readable(health.iconFileID) or healthDB.icon
+	end
+	state.shards = CountInBags(SOUL_SHARDS)
+	if state.shards > 0 and shardDB and not shardDB.seen then
+		shardDB.seen = true
+		ns.Debug("Reminders: a Soul Shard in your bags, Soul Shard reminders on")
+	end
+end
+
+---------------------------------------------------------------------------
+-- Healthstone and Soul Shards
+---------------------------------------------------------------------------
+-- Whether to remind you to make a Healthstone, and why (for the log and the check).
+function Reminders:HealthstoneState()
+	if not Knows(CREATE_HEALTHSTONE) then
+		return false, L["you don't make Healthstones yet"]
+	elseif state.healthInBags then
+		return false, L["you have a Healthstone"]
+	end
+	return true, L["no Healthstone in your bags"]
+end
+
+-- Whether you're low on Soul Shards, and why.
+function Reminders:ShardState()
+	if not (shardDB and shardDB.seen) then
+		return false, L["no Soul Shard has been in your bags yet"]
+	elseif state.shards >= self.db.shardsMin then
+		return false, L["%d in your bags"]:format(state.shards)
+	end
+	return true, L["%d in your bags, fewer than %d"]:format(state.shards, self.db.shardsMin)
 end
 
 ---------------------------------------------------------------------------
@@ -697,16 +840,39 @@ function Reminders:Check(now)
 	local quiet = not db.enabled or Away() or (db.hideResting and ns.Readable(IsResting(), false))
 	local fighting = ns.AurasHidden() -- in combat or a boss encounter
 	local armorOff = not quiet and db.armor and #armors > 0 and state.armor == false
+	local knowsLink, knowsSacrifice = Knows(SOUL_LINK), Knows(DEMONIC_SACRIFICE)
+	local demon -- true, false (none), nil (can't tell, or neither talent)
+	if knowsLink or knowsSacrifice then
+		demon = DemonOut()
+	end
+	if knowsSacrifice then
+		self:ReadSacrifice(now, demon)
+	end
+	local sacrificed = knowsSacrifice and state.sacrifice == true -- your demon is sacrificed on purpose
+	local sacrificeOff, sacrificeWhy = false, "off"
+	if db.sacrifice then
+		if not knowsSacrifice then
+			sacrificeWhy = L["you don't know Demonic Sacrifice"]
+		elseif knowsLink then
+			sacrificeWhy = L["you know Soul Link too, so the Soul Link line goes instead"]
+		else
+			sacrificeWhy = SacrificeWhy(demon)
+			sacrificeOff = not quiet and state.sacrifice == false
+			state.sacrificeNote = demon == true and L["Sacrifice your demon"]
+				or demon == false and L["Summon a demon, then sacrifice it"] or nil
+		end
+	end
 	local linkOff, linkWhy = false, "off"
 	if db.soullink then
-		if Knows(SOUL_LINK) then
-			local demon = DemonOut()
+		if not knowsLink then
+			linkWhy = L["you don't know Soul Link"]
+		elseif sacrificed then
+			linkWhy = L["your demon is sacrificed"]
+		else
 			self:ReadSoulLink(demon)
 			linkWhy = SoulLinkWhy(demon)
 			linkOff = not quiet and state.soulLink == false
 			state.linkNote = demon == false and L["Summon a demon first"] or nil
-		else
-			linkWhy = L["you don't know Soul Link"]
 		end
 	end
 	local weaponBare, why = self:WeaponState()
@@ -720,6 +886,16 @@ function Reminders:Check(now)
 		end
 		soulReady = soulReady and not quiet and not fighting
 	end
+	local healthOff, healthWhy = false, "off"
+	if db.healthstone then
+		healthOff, healthWhy = self:HealthstoneState()
+		healthOff = healthOff and not quiet and not fighting
+	end
+	local shardsLow, shardsWhy = false, "off"
+	if db.shards then
+		shardsLow, shardsWhy = self:ShardState()
+		shardsLow = shardsLow and not quiet and not fighting
+	end
 	local oilBare, oilWhy = false, "off"
 	if db.oil then
 		oilBare, oilWhy = self:OilState()
@@ -730,15 +906,20 @@ function Reminders:Check(now)
 		self:ReadFood()
 		unfed = not quiet and not fighting and state.fed == false
 	end
-	local sig = table.concat({ tostring(armorOff), linkWhy, tostring(linkOff), tostring(weaponBare), why, state.stoneName,
-		tostring(soulReady), soulWhy, state.soulNote or "", tostring(oilBare), oilWhy, tostring(unfed) }, "|")
+	local sig = table.concat({ tostring(armorOff), linkWhy, tostring(linkOff), sacrificeWhy, tostring(sacrificeOff), tostring(weaponBare), why, state.stoneName,
+		tostring(soulReady), soulWhy, state.soulNote or "", tostring(healthOff), healthWhy, tostring(shardsLow), shardsWhy,
+		tostring(oilBare), oilWhy, tostring(unfed) }, "|")
 	if sig ~= state.sig then
-		ns.Debug("Reminders:", armorOff and "armor off;" or "armor fine;", "Soul Link:", linkWhy .. ";", "stone:", why .. ";",
+		ns.Debug("Reminders:", armorOff and "armor off;" or "armor fine;", "Soul Link:", linkWhy .. ";", "Demonic Sacrifice:",
+			sacrificeWhy .. ";", "stone:", why .. ";",
 			"Soulstone:", soulWhy,
-			state.soulNote and "(" .. state.soulNote .. ");" or ";", "oil:", oilWhy .. ";", unfed and "not Well Fed" or "food fine")
+			state.soulNote and "(" .. state.soulNote .. ");" or ";", "Healthstone:", healthWhy .. ";", "Soul Shards:",
+			shardsWhy .. ";", "oil:", oilWhy .. ";", unfed and "not Well Fed" or "food fine")
 		state.sig, state.dirty = sig, true
 		state.armorOff, state.linkOff, state.weaponBare, state.weaponWhy = armorOff, linkOff, weaponBare, why
+		state.linkWhy, state.sacrificeWhy = linkWhy, sacrificeWhy
 		state.soulReady, state.soulWhy, state.oilBare, state.oilWhy, state.unfed = soulReady, soulWhy, oilBare, oilWhy, unfed
+		state.healthOff, state.shardsLow, state.sacrificeOff = healthOff, shardsLow, sacrificeOff
 	end
 end
 
@@ -753,6 +934,7 @@ function Reminders:PrintCheck()
 		{ FIRESTONES, CREATE_FIRESTONE, "Firestone", "Create Firestone" },
 		{ SPELLSTONES, CREATE_SPELLSTONE, "Spellstone", "Create Spellstone" },
 		{ SOULSTONES, CREATE_SOULSTONE, "Soulstone", "Create Soulstone" },
+		{ HEALTHSTONES, CREATE_HEALTHSTONE, "Healthstone", "Create Healthstone" },
 	}) do
 		local info = FindInBags(kind[1])
 		Add(info and L["%s in your bags: %s"]:format(L[kind[3]], Text(info.itemName) or "?")
@@ -760,9 +942,12 @@ function Reminders:PrintCheck()
 		Add(Knows(kind[2]) and L["You know %s."]:format(L[kind[4]])
 			or L["Lockeye doesn't see %s in your spellbook."]:format(L[kind[4]]))
 	end
+	Add(L["Soul Shards in your bags: %d."]:format(CountInBags(SOUL_SHARDS)))
 	local knowsLink, demon = Knows(SOUL_LINK), DemonOut()
 	Add(knowsLink and L["You know %s."]:format(SoulLinkName())
 		or L["Lockeye doesn't see %s in your spellbook."]:format(SoulLinkName()))
+	Add(Knows(DEMONIC_SACRIFICE) and L["You know %s."]:format(SpellName(18788, L["Demonic Sacrifice"]))
+		or L["Lockeye doesn't see %s in your spellbook."]:format(SpellName(18788, L["Demonic Sacrifice"])))
 	Add(demon == true and L["Your demon is out."] or demon == false and L["No demon out."]
 		or L["Lockeye can't tell whether your demon is out."])
 	local oil = FindInBags(OILS)
@@ -825,10 +1010,9 @@ function Reminders:PrintCheck()
 		end
 		Add(L["Your buffs: %s"]:format(#names > 0 and table.concat(names, ", ") or L["none"]))
 	end
-	if knowsLink then
-		self:ReadSoulLink(demon)
-	end
-	Add(L["Soul Link reminder: %s."]:format(knowsLink and SoulLinkWhy(demon) or L["you don't know Soul Link"]))
+	self:Check(GetTime())
+	Add(L["Soul Link reminder: %s."]:format(state.linkWhy or "?"))
+	Add(L["Demonic Sacrifice reminder: %s."]:format(state.sacrificeWhy or "?"))
 	local _, why = self:WeaponState()
 	Add(L["Weapon stone reminder: %s."]:format(why))
 	if ns.AurasHidden() then
@@ -837,14 +1021,18 @@ function Reminders:PrintCheck()
 		local _, soulWhy = self:SoulstoneState(GetTime())
 		Add(L["Soulstone reminder: %s."]:format(soulWhy) .. (state.soulNote and " " .. state.soulNote .. "." or ""))
 	end
+	local _, healthWhy = self:HealthstoneState()
+	Add(L["Healthstone reminder: %s."]:format(healthWhy))
+	local _, shardsWhy = self:ShardState()
+	Add(L["Soul Shard reminder: %s."]:format(shardsWhy))
 	local _, oilWhy = self:OilState()
 	Add(L["Oil reminder: %s."]:format(oilWhy))
 	self:ReadFood()
 	Add(L["Well Fed reminder: %s."]:format(FoodWhy()))
 	local db = self.db
 	local off = {}
-	for _, reminder in ipairs({ { "armor", L["armor"] }, { "soullink", L["Soul Link"] }, { "firestone", L["Firestone or Spellstone"] },
-		{ "soulstone", L["Soulstone"] }, { "oil", L["oil"] }, { "food", L["Well Fed"] } }) do
+	for _, reminder in ipairs({ { "armor", L["armor"] }, { "soullink", L["Soul Link"] }, { "sacrifice", L["Demonic Sacrifice"] }, { "firestone", L["Firestone or Spellstone"] },
+		{ "soulstone", L["Soulstone"] }, { "healthstone", L["Healthstone"] }, { "shards", L["Soul Shards"] }, { "oil", L["oil"] }, { "food", L["Well Fed"] } }) do
 		if not db[reminder[1]] then
 			off[#off + 1] = reminder[2]
 		end
@@ -872,7 +1060,7 @@ end
 ---------------------------------------------------------------------------
 -- The lines
 ---------------------------------------------------------------------------
-local ROWS = { "armor", "soullink", "weapon", "soulstone", "oil", "food" }
+local ROWS = { "armor", "soullink", "sacrifice", "weapon", "soulstone", "healthstone", "shards", "oil", "food" }
 
 local function CreateRow(frame)
 	local row = CreateFrame("Frame", nil, frame)
@@ -926,20 +1114,24 @@ function Reminders:ApplyLayout()
 	self:Refresh()
 end
 
--- Which lines to show: armor, Soul Link, stone, Soulstone, oil, Well Fed.
--- The real ones, or a sample of each one that's turned on (Soul Link's once
--- you know it).
+-- Which lines to show: armor, Soul Link, Demonic Sacrifice, stone, Soulstone, Healthstone, Soul
+-- Shards, oil, Well Fed. The real ones, or a sample of each one that's turned
+-- on (Soul Link's and the Healthstone's once you know the spell, the Soul
+-- Shards' once one has been in your bags).
 function Reminders:Lines()
 	local db = self.db
 	local sample = state.test or state.preview or ns:IsUnlocked()
 	return (sample and db.armor) or state.armorOff, (sample and db.soullink and Knows(SOUL_LINK)) or state.linkOff,
+		(sample and db.sacrifice and Knows(DEMONIC_SACRIFICE) and not Knows(SOUL_LINK)) or state.sacrificeOff,
 		(sample and db.firestone) or state.weaponBare,
-		(sample and db.soulstone) or state.soulReady, (sample and db.oil) or state.oilBare, (sample and db.food) or state.unfed
+		(sample and db.soulstone) or state.soulReady,
+		(sample and db.healthstone and Knows(CREATE_HEALTHSTONE)) or state.healthOff,
+		(sample and db.shards and shardDB ~= nil and shardDB.seen) or state.shardsLow, (sample and db.oil) or state.oilBare, (sample and db.food) or state.unfed
 end
 
 function Reminders:Render()
 	local frame = self.frame
-	local showArmor, showLink, showWeapon, showSoul, showOil, showFood = self:Lines()
+	local showArmor, showLink, showSacrifice, showWeapon, showSoul, showHealth, showShards, showOil, showFood = self:Lines()
 	local rows = {}
 	local function Show(row, shown, icon, text, note)
 		if shown then
@@ -954,10 +1146,16 @@ function Reminders:Render()
 		L["No %s on you"]:format(self.armorName or SpellName(706, "Demon Armor")))
 	Show(frame.soullink, showLink, C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(SOUL_LINK[1][1]) or SOUL_LINK_ICON,
 		L["No %s on you"]:format(SoulLinkName()), state.linkOff and state.linkNote)
+	Show(frame.sacrifice, showSacrifice, C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(18788) or SACRIFICE_ICON,
+		L["No %s on you"]:format(SpellName(18788, L["Demonic Sacrifice"])), state.sacrificeOff and state.sacrificeNote)
 	Show(frame.weapon, showWeapon, charDB and charDB.icon or FIRESTONE_ICON, L["No %s on your weapon"]:format(L[state.stoneName]),
 		state.weaponBare and not state.inBags and L["None in your bags: make one"])
 	Show(frame.soulstone, showSoul, soulDB and soulDB.icon or SOULSTONE_ICON, L["Soulstone ready"],
 		state.soulReady and (not state.soulInBags and L["None in your bags: make one"] or state.soulNote))
+	Show(frame.healthstone, showHealth, healthDB and healthDB.icon or HEALTHSTONE_ICON, L["No Healthstone in your bags"],
+		state.healthOff and state.shards == 0 and L["No Soul Shards to make one"])
+	Show(frame.shards, showShards, SOUL_SHARD_ICON, L["Low on Soul Shards"],
+		state.shards == 0 and L["None left"] or L["%d left"]:format(state.shards))
 	Show(frame.oil, showOil, oilDB and oilDB.icon or OIL_ICON, L["No oil on your weapon"],
 		state.oilBare and not state.oilInBags and L["None in your bags"])
 	Show(frame.food, showFood, WELL_FED_ICON, L["Not Well Fed"])
@@ -1023,15 +1221,20 @@ function Reminders:GetOptionSections()
 		{ type = "toggle", label = L["Show reminders"], key = "enabled", slash = "enabled" },
 		{ type = "toggle", label = L["When my armor spell is off"], key = "armor", slash = "armor" },
 		{ type = "toggle", label = L["When my Soul Link is off"], key = "soullink", slash = "soullink" },
+		{ type = "toggle", label = L["When I haven't sacrificed my demon"], key = "sacrifice", slash = "sacrifice" },
 		{ type = "toggle", label = L["When my weapon has no Firestone or Spellstone"], key = "firestone", slash = "firestone" },
 		{ type = "toggle", label = L["When my Soulstone is ready"], key = "soulstone", slash = "soulstone" },
+		{ type = "toggle", label = L["When I have no Healthstone"], key = "healthstone", slash = "healthstone" },
+		{ type = "toggle", label = L["When I'm low on Soul Shards"], key = "shards", slash = "shards" },
+		{ type = "range", label = L["Low means fewer than"], key = "shardsMin", min = 1, max = 10, step = 1, slash = "shardsmin" },
 		{ type = "toggle", label = L["Not in towns and inns"], key = "hideResting", slash = "resting" },
 		{ type = "button", label = L["Say what Lockeye sees of my stones and buffs"], slash = "check", func = function()
 			self:PrintCheck()
 		end },
 		{ type = "color", label = L["Text color"], key = "color", slash = "color" },
-		{ type = "note", text = L["The Soul Link line starts once you know Soul Link, and shows in fights too: your demon dying or going away breaks the link. With no demon out, it says to summon one."] },
+		{ type = "note", text = L["The Soul Link line starts once you know Soul Link, and shows in fights too: your demon dying or going away breaks the link. With no demon out, it says to summon one. The Demonic Sacrifice line starts once you know Demonic Sacrifice (and not Soul Link), while none of its buffs is on you."] },
 		{ type = "note", text = L["The weapon line starts once you know Create Firestone or Create Spellstone, and stays quiet while you hold a fishing pole. An oil can be on your weapon along with a stone, so it doesn't count. The Soulstone line shows out of fights when its 30-minute cooldown is up, and says who to put it on: a healer in your group who doesn't have one, or you."] },
+		{ type = "note", text = L["The Healthstone line starts once you know Create Healthstone, and the Soul Shard line once a Soul Shard has been in your bags. Both stay away in fights."] },
 		{ type = "header", label = L["For leveling"] },
 		{ type = "toggle", label = L["When my weapon has no oil"], key = "oil", slash = "oil" },
 		{ type = "toggle", label = L["When I'm not Well Fed"], key = "food", slash = "food" },
@@ -1044,7 +1247,7 @@ function Reminders:GetOptionSections()
 	return {
 		{
 			name = L["Reminders"],
-			keys = { "enabled", "armor", "soullink", "firestone", "soulstone", "oil", "food", "hideResting", "color", "position", "scale" },
+			keys = { "enabled", "armor", "soullink", "sacrifice", "firestone", "soulstone", "healthstone", "shards", "shardsMin", "oil", "food", "hideResting", "color", "position", "scale" },
 			controls = controls,
 		},
 	}
@@ -1057,12 +1260,13 @@ function Reminders:OnInitialize()
 	if type(LockeyeCharDB) ~= "table" then
 		LockeyeCharDB = {}
 	end
-	for _, key in ipairs({ "firestone", "oil", "soulstone" }) do
+	for _, key in ipairs({ "firestone", "oil", "soulstone", "healthstone", "shards" }) do
 		if type(LockeyeCharDB[key]) ~= "table" then
 			LockeyeCharDB[key] = {}
 		end
 	end
 	charDB, oilDB, soulDB = LockeyeCharDB.firestone, LockeyeCharDB.oil, LockeyeCharDB.soulstone
+	healthDB, shardDB = LockeyeCharDB.healthstone, LockeyeCharDB.shards
 end
 
 function Reminders:ShouldEnable()
@@ -1110,8 +1314,8 @@ for _, event in ipairs({ "PLAYER_EQUIPMENT_CHANGED", "WEAPON_ENCHANT_CHANGED", "
 	end
 end
 
--- Casting your armor or Soul Link puts it on, even in combat when your buffs
--- can't be read.
+-- Casting your armor, Soul Link or Demonic Sacrifice puts it on, even in
+-- combat when your buffs can't be read.
 -- Using a Soulstone starts its 30-minute cooldown.
 function Reminders:UNIT_SPELLCAST_SUCCEEDED(_, _, spellID)
 	if IsArmor(spellID) then
@@ -1119,6 +1323,9 @@ function Reminders:UNIT_SPELLCAST_SUCCEEDED(_, _, spellID)
 		self:Refresh()
 	elseif IsSoulLink(spellID) then
 		state.soulLink = true
+		self:Refresh()
+	elseif IsSpell(DEMONIC_SACRIFICE, spellID) then
+		state.sacrifice, state.sacrificeEnds = true, nil
 		self:Refresh()
 	elseif IsSoulstoneUse(spellID) then
 		if soulDB then

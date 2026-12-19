@@ -1,5 +1,20 @@
 # Lockeye changelog
 
+## v0.9.0
+
+- **"No Demonic Sacrifice on you".** For builds that sacrifice their demon: once you know Demonic
+  Sacrifice, a line while none of its buffs is on you, saying "Sacrifice your demon" or "Summon a
+  demon, then sacrifice it". It shows in fights too, going by when the buff runs out. If you know
+  Soul Link as well, the Soul Link line is the one you get, and it stays quiet while your demon is
+  sacrificed. `/lockeye reminders sacrifice off` turns it off.
+- **"No Healthstone in your bags".** Once you know Create Healthstone, a line out of fights while
+  you have no Healthstone, with "No Soul Shards to make one" when you're out of shards.
+- **"Low on Soul Shards".** A line out of fights while you have fewer than 3 Soul Shards, with how
+  many are left. You can change the number under Reminders in the options
+  (`/lockeye reminders shardsmin 5`). It starts once a Soul Shard has been in your bags.
+- Both are on at first; `/lockeye reminders healthstone off` and `/lockeye reminders shards off`
+  turn them off. `/lockeye reminders check` also says what Lockeye sees of them.
+
 ## v0.8.0
 
 - **"No Soul Link on you".** For warlocks with the Soul Link talent: a line while Soul Link is off,
